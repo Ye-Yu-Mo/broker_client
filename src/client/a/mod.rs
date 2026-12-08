@@ -314,12 +314,16 @@ impl crate::client::broker::BrokerClient for AClient {
         Ok(AClient::mock_account(self).await?.into())
     }
 
+    async fn mock_account_for(&self, account: &str) -> Result<crate::types::MockAccount> {
+        Ok(AClient::mock_account_for(self, account).await?.into())
+    }
+
     async fn init_mock_account(
         &self,
         request: &crate::types::MockAccountInitRequest,
     ) -> Result<crate::types::MockAccount> {
         let request = InitMockAccountRequest {
-            account: String::new(),
+            account: request.account.clone().unwrap_or_default(),
             cash: request.cash,
             positions: request
                 .positions
@@ -457,6 +461,7 @@ impl From<Order> for crate::types::OrderStatus {
             client_order_id: order.client_order_id,
             status: order.status,
             order_no: order.order_no,
+            account: order.account,
             symbol: order.symbol,
             stk_code: None,
             side: order.side,

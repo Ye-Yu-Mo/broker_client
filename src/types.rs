@@ -420,7 +420,12 @@ pub struct MockPositionInit {
 /// Unified request for initializing a server-side mock account.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MockAccountInitRequest {
-    /// Mock-account identifier, required by TW and ignored by A-share.
+    /// Mock-account identifier.
+    ///
+    /// TW requires a `MOCK-` prefixed, activatable account name. A-share keeps
+    /// one mock book per name restricted to `[A-Za-z0-9_-]{1,32}`, where an
+    /// empty name means the default account. `None` omits the field, so the
+    /// request body stays byte-identical to older versions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
     /// Initial simulated cash.

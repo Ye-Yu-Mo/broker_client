@@ -195,6 +195,10 @@ pub struct Order {
     /// Whether this record was filled by the GUI-backed mock path.
     #[serde(default)]
     pub mock: Option<bool>,
+    /// The server-side mock account this order settled against; `None` for
+    /// real or dry-run orders and for servers that predate named accounts.
+    #[serde(default)]
+    pub account: Option<String>,
     /// Simulated or broker-reported execution price.
     #[serde(default)]
     pub fill_price: Option<f64>,
@@ -1401,6 +1405,27 @@ mod tests {
         assert_eq!(absent.mock, None);
         assert_eq!(absent.fill_price, None);
         assert_eq!(absent.filled_at_ms, None);
+    }
+
+    #[test]
+    fn order_parses_typed_named_mock_account() {
+        let order: Order = serde_json::from_value(json!({
+            "client_order_id": "c4",
+            "status": "Filled",
+            "mock": true,
+            "account": "factor_maker"
+        }))
+        .unwrap();
+        assert_eq!(order.account.as_deref(), Some("factor_maker"));
+        // `account` must be typed, not duplicated in the flatten catch-all.
+        assert!(order.extra.get("account").is_none());
+    }
+
+    #[test]
+    fn order_without_account_keeps_extra_clean() {
+        let order: Order = serde_json::from_value(json!({"client_order_id": "c5"})).unwrap();
+        assert_eq!(order.account, None);
+        assert!(order.extra.get("account").is_none());
     }
 
     #[test]

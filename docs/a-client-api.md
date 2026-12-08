@@ -59,7 +59,9 @@ X-Auth-Token: <token>
 
 `dry_run=true` 只填表单不点确认。
 
-`mock=true` 不提交真实委托：服务端向同花顺交易界面输入证券代码，读取界面上的买一/卖一，**仅用于判断此刻能否成交**（买看卖一、卖看买一；对应一边为空则拒绝），**成交价取委托价**，并结算到服务端的模拟账户。`mock` 与 `dry_run` **互斥**，同时为 `true` 时服务端返回 `400`；客户端在 `AClient::submit_order` 里就提前拒绝，不发请求。
+`mock=true` 不提交真实委托：服务端向同花顺交易界面输入证券代码，读取界面上的买一/卖一，**仅用于判断此刻能否成交**（买看卖一、卖看买一；涨停/跌停/停牌等单边盘口只有一边有价时同样可以成交），**成交价取委托价**，并结算到服务端的模拟账户。`mock` 与 `dry_run` **互斥**，同时为 `true` 时服务端返回 `400`；客户端在 `AClient::submit_order` 里就提前拒绝，不发请求。
+
+mock 下单可通过可选 `account` 字段指定结算到哪个模拟账户（字符集 `[A-Za-z0-9_-]{1,32}`，省略或为空 = 默认账户）。撮合执行与 HTTP 请求解耦：请求超时或客户端断开**不会**取消已被服务端接受的撮合，结果以 `GET /v1/orders/{client_order_id}` / 本地订单记录为准；服务端重启时会把残留的非终态 mock 单判为 `Failed`。
 
 请求体的 `mock` 字段在 `false` 时**不发送**（服务端默认 `false`），因此不启用 mock 的调用方请求体与旧版本逐字节一致。
 
@@ -68,6 +70,7 @@ X-Auth-Token: <token>
 | 字段 | 含义 |
 |---|---|
 | `mock` | `true` 表示这笔是模拟成交 |
+| `account` | 这笔单结算到的模拟账户；实盘/未指定账户的响应为 `null` |
 | `contract_id` | 模拟合同编号，形如 `MOCK-<ms>-<client_order_id>` |
 | `fill_price` | 模拟成交价 |
 | `filled_quantity` | 模拟成交量 |
@@ -123,6 +126,7 @@ X-Auth-Token: <token>
 
 ```json
 {
+  "account": "factor_maker",
   "cash": 100000,
   "positions": [
     {
@@ -135,6 +139,8 @@ X-Auth-Token: <token>
   "reset": false
 }
 ```
+
+`account` 可选：服务端按名字隔离模拟账户，字符集 `[A-Za-z0-9_-]{1,32}`，省略或为空串表示默认账户；不发送该字段时请求体与旧版本逐字节一致。
 
 `positions` 与 `reset` 可省略。已有模拟账户时默认返回 `409`；只有显式 `reset=true` 才会覆盖现金和持仓。参数非法（现金为负、代码为空或重复、`available_quantity > quantity`）返回 `400`。
 
@@ -160,14 +166,19 @@ X-Auth-Token: <token>
 
 ### `GET /v1/mock/account`
 
-读取当前模拟账户，响应结构同上。尚未初始化时返回 `404`。
+读取当前（默认）模拟账户，响应结构同上。尚未初始化时返回 `404`。
+
+### `GET /v1/mock/account?account=<name>`
+
+按名读取一个模拟账户，响应结构同上。`account` 为空时等同默认账户；名字不在 `[A-Za-z0-9_-]{1,32}` 内时客户端直接返回 `Error::InvalidRequest`，不发请求。账户不存在时返回 `404`。
 
 客户端侧对应：
 
 - `AClient::init_mock_account(&InitMockAccountRequest)` → `POST /v1/mock/init_account`
 - `AClient::mock_account()` → `GET /v1/mock/account`
+- `AClient::mock_account_for(account)` → `GET /v1/mock/account?account=<name>`
 
-两个接口的错误都会映射为 `Error::Api`（`code = "error"`），不会退化成看不到服务端消息的传输错误。
+统一 `BrokerClient` 上三者分别对应 `init_mock_account` / `mock_account` / `mock_account_for`（TW 同签名）。A 的 `Order`/统一 `OrderStatus` 都有类型化 `account` 字段，可据此归因每笔 mock 单。两个接口的错误都会映射为 `Error::Api`（`code = "error"`），不会退化成看不到服务端消息的传输错误。
 
 ## WebSocket
 

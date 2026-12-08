@@ -776,6 +776,11 @@ impl crate::client::broker::BrokerClient for TwClient {
         tw_mock_account_to_unified(account)
     }
 
+    async fn mock_account_for(&self, account: &str) -> Result<crate::types::MockAccount> {
+        let account = TwClient::mock_account(self, account).await?;
+        tw_mock_account_to_unified(account)
+    }
+
     async fn init_mock_account(
         &self,
         request: &crate::types::MockAccountInitRequest,

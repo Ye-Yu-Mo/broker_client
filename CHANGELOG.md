@@ -16,6 +16,29 @@
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- A 股 `Order` 新增类型化 `account` 字段，对应 A server 0.4.2 的 `OrderRecord.account`（这笔 mock 单落在哪个模拟账户）；不再落在 `extra`
+- 统一 `OrderStatus.account` 在 A 的 `Order` 转换中回填，`Box<dyn BrokerClient>` 可归因每笔 mock 单
+- `BrokerClient::mock_account_for(account)` 默认方法（第三方实现继承 `Error::InvalidRequest`），A 走 `GET /v1/mock/account?account=<name>`，TW 走 `GET /api/v1/mock/accounts/{account}`
+- 测试：A 命名模拟账户的 init 透传、按名查询、mock 单账户归因；TW 按名查询
+
+### Changed
+
+- 统一 `BrokerClient::init_mock_account` 的 A 实现尊重 `request.account`（此前硬编码空串，只能初始化默认账户）；`account = None` 时请求体与 0.4.1 逐字节一致
+- `MockAccountInitRequest.account` 文档：TW 要求 `MOCK-` 前缀；A 用服务端字符集 `[A-Za-z0-9_-]{1,32}`，空 = 默认账户
+- `docs/a-client-api.md` 补充 A 0.4.2 行为：mock 成交价取委托价、下单执行脱离 HTTP 请求（超时/断开不取消撮合）、启动对账把残留非终态 mock 单判 `Failed`、单边盘口（涨停/跌停/停牌）可交易
+
+### 兼容性说明
+
+- `a::Order` 是响应类型（仅 `Deserialize`）：新增 `account: Option<String>` 只影响极少用结构体字面量构造它的调用方
+- 若此前通过 `order.extra["account"]` 读取账户名，请改用 `order.account`
+- trait 新方法带默认实现，第三方 `impl BrokerClient` 无需改动
+
+---
+
 ## [0.4.1] - 2026-09-17
 
 ### Added

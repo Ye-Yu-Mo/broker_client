@@ -50,6 +50,16 @@ pub trait BrokerClient: Send + Sync {
         ))
     }
 
+    /// Returns one mock account by name.
+    ///
+    /// Implementations without named mock accounts inherit an error instead of
+    /// being broken by this additive trait method.
+    async fn mock_account_for(&self, _account: &str) -> Result<MockAccount> {
+        Err(crate::Error::InvalidRequest(
+            "named mock account is not supported".to_owned(),
+        ))
+    }
+
     /// Initializes the server-side mock account.
     ///
     /// Implementations without mock-account support inherit an error instead of
@@ -133,6 +143,10 @@ mod tests {
         assert!(matches!(
             client.mock_account().await,
             Err(crate::Error::InvalidRequest(message)) if message == "mock account is not supported"
+        ));
+        assert!(matches!(
+            client.mock_account_for("MOCK-TEST").await,
+            Err(crate::Error::InvalidRequest(message)) if message == "named mock account is not supported"
         ));
         assert!(matches!(
             client

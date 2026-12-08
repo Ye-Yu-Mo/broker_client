@@ -1,6 +1,8 @@
 # TODO-M1: broker_client 适配 A / TW server 最新一轮更新
 
-> 状态：待实现
+> 受验 SHA：f6cfd8cb387fc7f54f824960659496f2aeecc068
+
+> 状态：已验收
 > 对应 PLAN：`PLAN.md` §6 M1　程序阶段：P1　事实基准：2026-12-08
 > 决策引用：`Q-broker_client-001`（main 选 A）；main `msg-20261208-890085-f383`
 > 执行者：`todo@broker_client`　验收：`plan@broker_client` / main
@@ -98,19 +100,19 @@
 
 ## 3. 验收标准
 
-- [ ] `a::Order` 反序列化出类型化 `account`，且不再落在 `extra`。
-- [ ] 统一 `OrderStatus.account` 能读到 mock 单所属账户。
-- [ ] 统一 `BrokerClient::init_mock_account` 的 A 实现会发送 `request.account`；`None` 时请求体不含 `account`（逐字节兼容）。
-- [ ] `BrokerClient::mock_account_for` 对 A、TW 均可用；第三方实现继承默认错误。
-- [ ] TW 0.1.10 无 wire 变更（无新 schema）；A/TW 既有测试零回归。
-- [ ] `cargo test --locked --all-features`、`cargo fmt --all -- --check`、`cargo clippy --locked --all-targets --all-features -- -D warnings`、`cargo doc --no-deps --all-features` 全绿。
-- [ ] `docs/a-client-api.md` 与 `CHANGELOG.md` 同步；版本/依赖清单与契约配置未改；无越界文件。
+- [x] `a::Order` 反序列化出类型化 `account`，且不再落在 `extra`。
+- [x] 统一 `OrderStatus.account` 能读到 mock 单所属账户。
+- [x] 统一 `BrokerClient::init_mock_account` 的 A 实现会发送 `request.account`；`None` 时请求体不含 `account`（逐字节兼容）。
+- [x] `BrokerClient::mock_account_for` 对 A、TW 均可用；第三方实现继承默认错误。
+- [x] TW 0.1.10 无 wire 变更（无新 schema）；A/TW 既有测试零回归。
+- [x] `cargo test --locked --all-features`、`cargo fmt -p broker_client -- --check`、`cargo clippy --locked --all-targets --all-features -- -D warnings`、`cargo doc --no-deps --all-features` 全绿。（fmt 用 `-p broker_client`：伞仓根是 7 成员跨仓 workspace，`--all` 会校验 `ex_monitor` 等仓的预存 rustfmt 漂移，非本 M 范围。）
+- [x] `docs/a-client-api.md` 与 `CHANGELOG.md` 同步；版本/依赖清单与契约配置未改；无越界文件。
 
 ## 4. 证据要求
 
 ```text
 evidence_run(repo="broker_client", milestone="M1", command="cargo test --locked --all-features")
-evidence_run(repo="broker_client", milestone="M1", command="cargo fmt --all -- --check")
+evidence_run(repo="broker_client", milestone="M1", command="cargo fmt -p broker_client -- --check")
 evidence_run(repo="broker_client", milestone="M1", command="cargo clippy --locked --all-targets --all-features -- -D warnings")
 evidence_run(repo="broker_client", milestone="M1", command="cargo doc --no-deps --all-features")
 ```
@@ -130,3 +132,10 @@ evidence_run(repo="broker_client", milestone="M1", command="cargo doc --no-deps 
 - `scope_check(repo="broker_client", milestone="M1")` 必须 PASS（8 个影响文件内）。
 - 实现完成 → `evidence_run` 记录 → `milestone_complete` → `plan` 验收 → `commit_request` 经用户批准后 `commit`；**不 push**。
 - ETA：约 **0.5 人日**（实现 4 个文件 + 测试 + 文档），不含评审等待。
+
+## 验收记录
+
+- 2026-12-08T09:42:33.435Z **通过** by plan — head f6cfd8cb (dirty)
+  - 依据: cargo doc --no-deps --all-features (exit 0)
+  - 说明: 验收通过。已逐条核对：T1 `a::Order.account` 类型化 + 单测断言 `extra["account"]` 消失；T2 `From<Order>` 回填统一 `OrderStatus.account`；T3 A 统一 `init_mock_account` 尊重 `request.account` 且 `None` 时逐字节兼容；T4 `BrokerClient::mock_account_for` 默认方法 + A/TW 委托 + 第三方默认错误测试；T5 docs/CHANGELOG 准确，版本仍 0.4.1，Cargo.toml/Cargo.lock 未改。证据 E1–E4 exit=0（171 unit + 8 integration）。scope_check(todo)=PASS，恰好 8 文件。fmt 偏差已接受：原 TODO 写 `--all` 是错的（伞仓根跨仓 workspace 会带上 ex_monitor 预存漂移），已把验收改为 `cargo fmt -p broker_client -- --check` 并说明理由。TW 0.1.10 无 wire 变更。未 push/部署/动 live/改 program.yaml。下一步交 todo 发起 commit_request。 注意：最新证据之后工作区又发生了变化，建议重新跑 evidence_run。
+

@@ -5,7 +5,7 @@ use broker_client::{
     MockPositionInit, OrderAction, OrderRequest, TwClient,
 };
 use serde_json::json;
-use wiremock::matchers::{body_json, method, path};
+use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn a_client(server: &MockServer) -> AClient {
@@ -231,6 +231,7 @@ async fn a_client_runs_the_unified_mock_flow() {
     Mock::given(method("POST"))
         .and(path("/v1/mock/init_account"))
         .and(body_json(json!({
+            "account": "MOCK-TEST",
             "cash": 100000.0,
             "positions": [{
                 "symbol": "2330",
@@ -392,4 +393,115 @@ async fn tw_client_runs_the_unified_mock_flow() {
     let order =
         OrderRequest::new("M1", "MOCK-TEST", "2330", "B", 500.0, 1, "ROD", "LIMIT").with_mock(true);
     run_unified_mock_flow(client.as_ref(), order).await;
+}
+
+#[tokio::test]
+async fn a_mock_init_without_account_omits_the_field() {
+    let server = MockServer::start().await;
+
+    // The strict `body_json` matcher fails on any extra key, so this asserts
+    // that `account: None` keeps the 0.4.1 request body byte-for-byte.
+    Mock::given(method("POST"))
+        .and(path("/v1/mock/init_account"))
+        .and(body_json(json!({
+            "cash": 1000.0,
+            "positions": [],
+            "reset": false
+        })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "cash": 1000.0,
+            "positions": [],
+            "created_at_ms": 1,
+            "updated_at_ms": 1
+        })))
+        .mount(&server)
+        .await;
+
+    let client: Box<dyn BrokerClient> = Box::new(a_client(&server));
+    let request = MockAccountInitRequest {
+        account: None,
+        cash: 1000.0,
+        positions: Vec::new(),
+        reset: Some(false),
+    };
+    let initialized = client.init_mock_account(&request).await.unwrap();
+    assert_eq!(initialized.cash, 1000.0);
+}
+
+#[tokio::test]
+async fn a_trait_mock_account_for_reads_a_named_book() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/v1/mock/account"))
+        .and(query_param("account", "MOCK-TEST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "cash": 5000.0,
+            "positions": [],
+            "created_at_ms": 1,
+            "updated_at_ms": 2
+        })))
+        .mount(&server)
+        .await;
+
+    let client: Box<dyn BrokerClient> = Box::new(a_client(&server));
+    let account = client.mock_account_for("MOCK-TEST").await.unwrap();
+    assert_eq!(account.cash, 5000.0);
+}
+
+#[tokio::test]
+async fn a_mock_order_account_reaches_the_unified_view() {
+    let server = MockServer::start().await;
+
+    for (matcher_method, matcher_path) in [("POST", "/v1/orders"), ("GET", "/v1/orders/M1")] {
+        Mock::given(method(matcher_method))
+            .and(path(matcher_path))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "client_order_id": "M1",
+                "status": "Filled",
+                "symbol": "2330",
+                "mock": true,
+                "account": "factor_maker",
+                "filled_quantity": 1.0,
+                "fill_price": 500.0
+            })))
+            .mount(&server)
+            .await;
+    }
+
+    let client: Box<dyn BrokerClient> = Box::new(a_client(&server));
+    let order = OrderRequest::a_new("M1", "2330", "buy", 500.0, 1, false).with_mock(true);
+
+    let submitted = client.submit_order(&order).await.unwrap();
+    assert_eq!(submitted.account.as_deref(), Some("factor_maker"));
+
+    let fetched = client.get_order("M1").await.unwrap();
+    assert_eq!(fetched.account.as_deref(), Some("factor_maker"));
+}
+
+#[tokio::test]
+async fn tw_trait_mock_account_for_reads_a_named_book() {
+    let server = MockServer::start().await;
+
+    Mock::given(method("GET"))
+        .and(path("/api/v1/mock/accounts/MOCK%2DTEST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "code": 0,
+            "message": "ok",
+            "data": {
+                "account": "MOCK-TEST",
+                "cash": 100000.0,
+                "positions": {},
+                "active": true,
+                "created_at": "2026-09-14T00:00:00+00:00",
+                "updated_at": "2026-09-14T00:00:01+00:00"
+            }
+        })))
+        .mount(&server)
+        .await;
+
+    let client: Box<dyn BrokerClient> = Box::new(tw_client(&server));
+    let account = client.mock_account_for("MOCK-TEST").await.unwrap();
+    assert_eq!(account.account.as_deref(), Some("MOCK-TEST"));
+    assert_eq!(account.cash, 100000.0);
 }
