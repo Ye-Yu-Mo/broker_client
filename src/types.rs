@@ -704,6 +704,12 @@ pub struct Account {
     /// Cash balance.
     #[serde(default)]
     pub cash: Option<f64>,
+    /// Cumulative realized profit/loss (A-share).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total_pnl: Option<f64>,
+    /// Profit/loss for the current trading day (A-share).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day_pnl: Option<f64>,
     /// Total bank balance (TW).
     #[serde(default)]
     pub total_balance: Option<f64>,

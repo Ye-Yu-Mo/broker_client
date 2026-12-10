@@ -19,6 +19,9 @@ pub struct Cached<T> {
     pub data: T,
     /// `true` when this response was served from a local cache snapshot.
     pub from_cache: bool,
+    /// `true` when the server explicitly marked the cached snapshot as stale.
+    /// `None` means the response did not carry the marker (bare responses).
+    pub stale: Option<bool>,
     /// When the cache snapshot was taken, if the server sent it.
     pub cached_at: Option<String>,
 }
@@ -29,6 +32,7 @@ impl<T> Cached<T> {
         Cached {
             data: f(self.data),
             from_cache: self.from_cache,
+            stale: self.stale,
             cached_at: self.cached_at,
         }
     }
@@ -47,6 +51,7 @@ where
             .get("from_cache")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let stale = value.get("stale").and_then(Value::as_bool);
         let cached_at = value
             .get("cached_at")
             .and_then(Value::as_str)
@@ -66,18 +71,21 @@ where
             return Ok(Cached {
                 data,
                 from_cache,
+                stale,
                 cached_at,
             });
         }
 
         if let Value::Object(map) = &mut value {
             map.remove("from_cache");
+            map.remove("stale");
             map.remove("cached_at");
         }
         let data = T::deserialize(value).map_err(serde::de::Error::custom)?;
         Ok(Cached {
             data,
             from_cache,
+            stale,
             cached_at,
         })
     }
@@ -95,15 +103,24 @@ pub struct AccountFunds {
     /// Available cash.
     #[serde(default)]
     pub available: Option<f64>,
-    /// Current market value of positions.
-    #[serde(default)]
+    /// Current market value of positions (`total_market_value` on the wire).
+    #[serde(default, alias = "total_market_value")]
     pub market_value: Option<f64>,
     /// Frozen or reserved amount.
     #[serde(default)]
     pub frozen: Option<f64>,
-    /// Cash balance.
-    #[serde(default)]
+    /// Cash balance (`cash_balance` on the wire).
+    #[serde(default, alias = "cash_balance")]
     pub cash: Option<f64>,
+    /// Withdrawable cash.
+    #[serde(default)]
+    pub withdrawable: Option<f64>,
+    /// Cumulative realized profit/loss.
+    #[serde(default)]
+    pub total_pnl: Option<f64>,
+    /// Profit/loss for the current trading day.
+    #[serde(default)]
+    pub day_pnl: Option<f64>,
     /// Currency.
     #[serde(default)]
     pub currency: Option<String>,
@@ -127,19 +144,20 @@ pub struct Position {
     /// Stock name.
     #[serde(default)]
     pub name: Option<String>,
-    /// Total quantity.
-    #[serde(default)]
+    /// Total quantity (`total` on the wire).
+    #[serde(default, alias = "total")]
     pub quantity: Option<f64>,
-    /// Tradable quantity.
-    #[serde(default)]
+    /// Tradable quantity (`available` on the wire).
+    #[serde(default, alias = "available")]
     pub available_quantity: Option<f64>,
-    /// Cost price.
-    #[serde(default)]
+    /// Cost price (`cost` on the wire).
+    #[serde(default, alias = "cost")]
     pub cost_price: Option<f64>,
-    /// Last price.
-    #[serde(default)]
+    /// Last price (`current_price` on the wire).
+    #[serde(default, alias = "current_price")]
     pub last_price: Option<f64>,
-    /// Market price.
+    /// Market price. The A server does not send this key; unified callers fall
+    /// back to [`Self::last_price`] instead of adding an alias here.
     #[serde(default)]
     pub market_price: Option<f64>,
     /// Market value.
@@ -171,8 +189,8 @@ pub struct Order {
     /// Client-generated idempotency key.
     #[serde(default)]
     pub client_order_id: Option<String>,
-    /// Broker order number.
-    #[serde(default)]
+    /// Broker order number (`contract_id` on the wire).
+    #[serde(default, alias = "contract_id")]
     pub order_no: Option<String>,
     /// Stock symbol/code.
     #[serde(default)]
@@ -199,13 +217,15 @@ pub struct Order {
     /// real or dry-run orders and for servers that predate named accounts.
     #[serde(default)]
     pub account: Option<String>,
-    /// Simulated or broker-reported execution price.
-    #[serde(default)]
+    /// Simulated or broker-reported execution price (`filled_price` on the
+    /// panel, `fill_price` on local order records).
+    #[serde(default, alias = "filled_price")]
     pub fill_price: Option<f64>,
     /// Execution time of the fill (epoch ms).
     #[serde(default)]
     pub filled_at_ms: Option<u64>,
-    /// Order status/message text.
+    /// Order status/message text (panel status is the raw Chinese text; local
+    /// records use the server's English enum).
     #[serde(default)]
     pub status: Option<String>,
     /// Server-provided message, if any.
@@ -214,15 +234,123 @@ pub struct Order {
     /// Whether this was a dry-run submission.
     #[serde(default)]
     pub dry_run: Option<bool>,
-    /// Creation time.
+    /// Creation time as a human-readable string (no longer sent by the server;
+    /// kept for compatibility).
     #[serde(default)]
     pub created_at: Option<String>,
-    /// Last update time.
+    /// Last update time as a human-readable string (no longer sent by the
+    /// server; kept for compatibility).
     #[serde(default)]
     pub updated_at: Option<String>,
+    /// Creation time (epoch ms) from local order records.
+    #[serde(default)]
+    pub created_at_ms: Option<u64>,
+    /// Last update time (epoch ms) from local order records.
+    #[serde(default)]
+    pub updated_at_ms: Option<u64>,
+    /// Explicit local trading-day key (`YYYY-MM-DD`).
+    #[serde(default)]
+    pub trading_day: Option<String>,
+    /// Panel order date (for example `20260826`).
+    #[serde(default)]
+    pub order_date: Option<String>,
+    /// Panel order time (for example `09:00:00`).
+    #[serde(default)]
+    pub order_time: Option<String>,
     /// Unknown response fields.
     #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
     pub extra: Value,
+}
+
+/// Semantic order state, independent of the wire representation.
+///
+/// The A server reports two different status vocabularies: local order records
+/// use an English enum, while the THS order panel sends raw Chinese text. The
+/// server's engine names are counter-intuitive: `Confirmed` means *filled* and
+/// `Filled` means *working* (submitted, possibly partially filled).
+///
+/// `Order::state` maps both vocabularies onto this enum; unknown or empty
+/// status strings return `None`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderState {
+    /// Submitted locally, not yet sent to the broker.
+    Pending,
+    /// The broker is accepting the order.
+    Filling,
+    /// Working: submitted, unfilled or partially filled (server `Filled`).
+    Working,
+    /// Partially filled, still open (panel `部分成交`/`部成`).
+    PartiallyFilled,
+    /// Fully filled (server `Confirmed`, panel `已成`).
+    Filled,
+    /// Cancellation requested, not yet confirmed (panel `待撤`).
+    PendingCancel,
+    /// Cancelled.
+    Cancelled,
+    /// Voided / invalid order (panel `已废`/`废单`).
+    Void,
+    /// Rejected by the broker or risk checks.
+    Rejected,
+    /// Failed.
+    Failed,
+    /// Needs a human to review the execution state.
+    NeedManualReview,
+}
+
+impl Order {
+    /// Classifies the raw `status` text into a semantic state.
+    ///
+    /// Accepts both the English enum used by local order records (case- and
+    /// underscore-insensitive) and the raw Chinese panel text. Unknown or empty
+    /// values return `None`; the `status` field itself is never rewritten.
+    pub fn state(&self) -> Option<OrderState> {
+        let raw = self.status.as_deref()?.trim();
+        if raw.is_empty() {
+            return None;
+        }
+
+        // Chinese panel text. Check the more specific markers first: `待撤`
+        // contains no other marker, but `已废` must win over `已撤`.
+        if raw.contains("待撤") {
+            return Some(OrderState::PendingCancel);
+        }
+        if raw.contains("已废") || raw.contains("废单") {
+            return Some(OrderState::Void);
+        }
+        if raw.contains("已撤") {
+            return Some(OrderState::Cancelled);
+        }
+        if raw.contains("已成") || raw.contains("全部成交") || raw.contains("完全成交") {
+            return Some(OrderState::Filled);
+        }
+        if raw.contains("部分成交") || raw.contains("部成") {
+            return Some(OrderState::PartiallyFilled);
+        }
+        if raw.contains("未成")
+            || raw.contains("未报")
+            || raw.contains("待报")
+            || raw.contains("已报")
+            || raw.contains("已申报")
+            || raw.contains("正常")
+        {
+            return Some(OrderState::Working);
+        }
+
+        // English enum strings. Normalize case and snake_case separators.
+        let normalized = raw.to_ascii_lowercase().replace('_', "");
+        match normalized.as_str() {
+            "pending" => Some(OrderState::Pending),
+            "filling" => Some(OrderState::Filling),
+            // Server semantics: `Filled` = reported/working, `Confirmed` = done.
+            "filled" => Some(OrderState::Working),
+            "confirmed" => Some(OrderState::Filled),
+            "cancelled" | "canceled" => Some(OrderState::Cancelled),
+            "rejected" => Some(OrderState::Rejected),
+            "failed" => Some(OrderState::Failed),
+            "needmanualreview" => Some(OrderState::NeedManualReview),
+            _ => None,
+        }
+    }
 }
 
 /// A trade/fill record returned by `GET /v1/orders?type=trade`.
@@ -234,8 +362,8 @@ pub struct Trade {
     /// Client order ID.
     #[serde(default)]
     pub client_order_id: Option<String>,
-    /// Broker order number.
-    #[serde(default)]
+    /// Broker order number (`contract_id` on the wire).
+    #[serde(default, alias = "contract_id")]
     pub order_no: Option<String>,
     /// Stock symbol/code.
     #[serde(default)]
@@ -255,9 +383,15 @@ pub struct Trade {
     /// Fill amount.
     #[serde(default)]
     pub amount: Option<f64>,
+    /// Trade date (for example `20260826`).
+    #[serde(default)]
+    pub trade_date: Option<String>,
     /// Trade time.
     #[serde(default)]
     pub trade_time: Option<String>,
+    /// Panel trade type.
+    #[serde(default)]
+    pub trade_type: Option<String>,
     /// Unknown response fields.
     #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
     pub extra: Value,
@@ -269,8 +403,8 @@ pub struct Pnl {
     /// Total P&L.
     #[serde(default)]
     pub total_pnl: Option<f64>,
-    /// Today's P&L.
-    #[serde(default)]
+    /// Today's P&L (`day_pnl` on the wire).
+    #[serde(default, alias = "day_pnl")]
     pub today_pnl: Option<f64>,
     /// Realized P&L.
     #[serde(default)]
@@ -1378,8 +1512,10 @@ mod tests {
         assert_eq!(order.fill_price, Some(3.312));
         assert_eq!(order.filled_quantity, Some(100.0));
         assert_eq!(order.filled_at_ms, Some(1787910698040));
-        // `contract_id` has no typed slot yet and must stay reachable.
-        assert_eq!(order.extra["contract_id"], "MOCK-1787910698040-c1");
+        // `contract_id` is now the typed `order_no` (B6 alignment); it must not
+        // be duplicated in the flatten catch-all.
+        assert_eq!(order.order_no.as_deref(), Some("MOCK-1787910698040-c1"));
+        assert!(order.extra.get("contract_id").is_none());
     }
 
     #[test]
@@ -1498,5 +1634,220 @@ mod tests {
             serde_json::to_string(&reset).unwrap(),
             r#"{"cash":0.0,"positions":[],"reset":false}"#
         );
+    }
+
+    #[test]
+    fn account_funds_parses_real_server_field_names() {
+        let value: AccountFunds = serde_json::from_value(json!({
+            "total_asset": 12345.67,
+            "total_market_value": 8000.0,
+            "cash_balance": 4345.67,
+            "withdrawable": 4000.0,
+            "available": 4200.0,
+            "frozen": 145.67,
+            "total_pnl": 123.45,
+            "day_pnl": -6.78,
+            "raw": {"总资产": "12345.67"}
+        }))
+        .unwrap();
+        assert_eq!(value.total_asset, Some(12345.67));
+        assert_eq!(value.market_value, Some(8000.0));
+        assert_eq!(value.cash, Some(4345.67));
+        assert_eq!(value.withdrawable, Some(4000.0));
+        assert_eq!(value.available, Some(4200.0));
+        assert_eq!(value.frozen, Some(145.67));
+        assert_eq!(value.total_pnl, Some(123.45));
+        assert_eq!(value.day_pnl, Some(-6.78));
+        for key in [
+            "total_market_value",
+            "cash_balance",
+            "withdrawable",
+            "total_pnl",
+            "day_pnl",
+        ] {
+            assert!(value.extra.get(key).is_none(), "{key} must be typed");
+        }
+    }
+
+    #[test]
+    fn position_parses_real_server_field_names() {
+        let value: Position = serde_json::from_value(json!({
+            "symbol": "512100",
+            "name": "沪深300ETF",
+            "total": 1000.0,
+            "available": 900.0,
+            "cost": 3.25,
+            "current_price": 3.30,
+            "market_value": 3300.0,
+            "today_qty": 100.0,
+            "yesterday_qty": 900.0,
+            "raw": ["1", "2"]
+        }))
+        .unwrap();
+        assert_eq!(value.quantity, Some(1000.0));
+        assert_eq!(value.available_quantity, Some(900.0));
+        assert_eq!(value.cost_price, Some(3.25));
+        assert_eq!(value.last_price, Some(3.30));
+        assert_eq!(value.market_value, Some(3300.0));
+        // The server sends no `market_price`; it must stay `None` here and be
+        // resolved to `last_price` by the unified conversion.
+        assert_eq!(value.market_price, None);
+        for key in ["total", "available", "cost", "current_price"] {
+            assert!(value.extra.get(key).is_none(), "{key} must be typed");
+        }
+    }
+
+    #[test]
+    fn panel_order_parses_contract_id_filled_price_and_times() {
+        let value: Order = serde_json::from_value(json!({
+            "order_date": "20260826",
+            "order_time": "09:00:00",
+            "symbol": "600000",
+            "name": "浦发银行",
+            "side": "买入",
+            "status": "已成",
+            "quantity": 100.0,
+            "filled_quantity": 100.0,
+            "price": 10.0,
+            "filled_price": 10.0,
+            "contract_id": "586406",
+            "raw": []
+        }))
+        .unwrap();
+        assert_eq!(value.order_no.as_deref(), Some("586406"));
+        assert_eq!(value.fill_price, Some(10.0));
+        assert_eq!(value.order_date.as_deref(), Some("20260826"));
+        assert_eq!(value.order_time.as_deref(), Some("09:00:00"));
+        assert_eq!(value.status.as_deref(), Some("已成"));
+        for key in ["contract_id", "filled_price", "order_date", "order_time"] {
+            assert!(value.extra.get(key).is_none(), "{key} must be typed");
+        }
+    }
+
+    #[test]
+    fn order_record_parses_epoch_times_and_trading_day() {
+        let value: Order = serde_json::from_value(json!({
+            "client_order_id": "C1",
+            "status": "Filled",
+            "symbol": "600000",
+            "side": "buy",
+            "price": 10.0,
+            "quantity": 100.0,
+            "dry_run": false,
+            "mock": true,
+            "account": "factor_maker",
+            "contract_id": "586406",
+            "created_at_ms": 1787910698040_u64,
+            "updated_at_ms": 1787910698041_u64,
+            "trading_day": "2026-12-10",
+            "message": "委托已挂单"
+        }))
+        .unwrap();
+        assert_eq!(value.order_no.as_deref(), Some("586406"));
+        assert_eq!(value.created_at_ms, Some(1787910698040));
+        assert_eq!(value.updated_at_ms, Some(1787910698041));
+        assert_eq!(value.trading_day.as_deref(), Some("2026-12-10"));
+        assert_eq!(value.account.as_deref(), Some("factor_maker"));
+        assert_eq!(value.mock, Some(true));
+        for key in [
+            "contract_id",
+            "created_at_ms",
+            "updated_at_ms",
+            "trading_day",
+        ] {
+            assert!(value.extra.get(key).is_none(), "{key} must be typed");
+        }
+    }
+
+    #[test]
+    fn trade_and_pnl_parse_real_server_field_names() {
+        let trade: Trade = serde_json::from_value(json!({
+            "trade_date": "20260826",
+            "trade_time": "09:00:00",
+            "symbol": "600000",
+            "name": "浦发银行",
+            "side": "买入",
+            "quantity": 100.0,
+            "price": 10.0,
+            "amount": 1000.0,
+            "contract_id": "586406",
+            "trade_id": "T1",
+            "trade_type": "成交",
+            "raw": []
+        }))
+        .unwrap();
+        assert_eq!(trade.order_no.as_deref(), Some("586406"));
+        assert_eq!(trade.trade_date.as_deref(), Some("20260826"));
+        assert_eq!(trade.trade_type.as_deref(), Some("成交"));
+        for key in ["contract_id", "trade_date", "trade_type"] {
+            assert!(trade.extra.get(key).is_none(), "{key} must be typed");
+        }
+
+        let pnl: Pnl = serde_json::from_value(json!({
+            "day_pnl": -12.5,
+            "total_pnl": 99.5
+        }))
+        .unwrap();
+        assert_eq!(pnl.today_pnl, Some(-12.5));
+        assert_eq!(pnl.total_pnl, Some(99.5));
+        assert!(pnl.extra.get("day_pnl").is_none());
+    }
+
+    #[test]
+    fn order_state_maps_english_enum_and_panel_text() {
+        let cases = [
+            ("Pending", Some(OrderState::Pending)),
+            ("Filling", Some(OrderState::Filling)),
+            ("Filled", Some(OrderState::Working)),
+            ("Confirmed", Some(OrderState::Filled)),
+            ("need_manual_review", Some(OrderState::NeedManualReview)),
+            ("Cancelled", Some(OrderState::Cancelled)),
+            ("Rejected", Some(OrderState::Rejected)),
+            ("Failed", Some(OrderState::Failed)),
+            ("已成", Some(OrderState::Filled)),
+            ("全部成交", Some(OrderState::Filled)),
+            ("已报", Some(OrderState::Working)),
+            ("部分成交", Some(OrderState::PartiallyFilled)),
+            ("部成", Some(OrderState::PartiallyFilled)),
+            ("已撤", Some(OrderState::Cancelled)),
+            ("已废", Some(OrderState::Void)),
+            ("待撤", Some(OrderState::PendingCancel)),
+            ("", None),
+            ("mystery", None),
+        ];
+        for (status, expected) in cases {
+            let order: Order = serde_json::from_value(json!({"status": status})).unwrap();
+            assert_eq!(order.state(), expected, "status {status:?}");
+        }
+
+        let no_status: Order = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(no_status.state(), None);
+    }
+
+    #[test]
+    fn cached_preserves_stale_flag() {
+        let wrapped: Cached<Vec<Position>> = serde_json::from_value(json!({
+            "data": [],
+            "from_cache": true,
+            "stale": true,
+            "cached_at": 1
+        }))
+        .unwrap();
+        assert!(wrapped.from_cache);
+        assert_eq!(wrapped.stale, Some(true));
+
+        let mapped = wrapped.map(|positions| positions.len());
+        assert_eq!(mapped.stale, Some(true));
+
+        let bare: Cached<Vec<Position>> = serde_json::from_value(json!([])).unwrap();
+        assert_eq!(bare.stale, None);
+
+        let explicit_false: Cached<AccountFunds> = serde_json::from_value(json!({
+            "data": {"account": "A1"},
+            "from_cache": true,
+            "stale": false
+        }))
+        .unwrap();
+        assert_eq!(explicit_false.stale, Some(false));
     }
 }

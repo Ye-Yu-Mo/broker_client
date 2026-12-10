@@ -24,18 +24,26 @@
 - 统一 `OrderStatus.account` 在 A 的 `Order` 转换中回填，`Box<dyn BrokerClient>` 可归因每笔 mock 单
 - `BrokerClient::mock_account_for(account)` 默认方法（第三方实现继承 `Error::InvalidRequest`），A 走 `GET /v1/mock/account?account=<name>`，TW 走 `GET /api/v1/mock/accounts/{account}`
 - 测试：A 命名模拟账户的 init 透传、按名查询、mock 单账户归因；TW 按名查询
+- A 股响应类型按 server 真实 JSON 字段名解析（B6 对齐）：`AccountFunds` 新增 `withdrawable` / `total_pnl` / `day_pnl`，`market_value` / `cash` 分别 alias `total_market_value` / `cash_balance`；`Position` 的 `quantity` / `available_quantity` / `cost_price` / `last_price` 分别 alias `total` / `available` / `cost` / `current_price`；`Order` 的 `order_no` / `fill_price` 分别 alias `contract_id` / `filled_price`，并新增 `created_at_ms` / `updated_at_ms` / `trading_day` / `order_date` / `order_time`；`Trade` 新增 `trade_date` / `trade_type`，`order_no` alias `contract_id`；`Pnl.today_pnl` alias `day_pnl`
+- `a::OrderState` 与 `Order::state()`：把服务端英文枚举（`Confirmed` = 已成、`Filled` = 已报）和面板中文原文统一成语义状态，未知/空串返回 `None`；`status` 字段仍透传原文
+- `Cached<T>` 新增 `stale: Option<bool>`，解析缓存降级响应里的 `stale` 标记；`map()` 保留该字段
+- 统一 `Account` 新增 `total_pnl` / `day_pnl`；统一 `Position.market_price` 在 A 转换中回退到 `last_price`；A `Order` 转统一 `OrderStatus` 时把 `created_at_ms` / `updated_at_ms` / `trading_day` / `order_date` / `order_time` 写回统一 `extra`
+- 测试：A 真实响应 JSON 形状的资金/持仓/委托/成交/盈亏/缓存 `stale` 单测与 wiremock 集成用例；`Order::state()` 中英文映射用例
 
 ### Changed
 
 - 统一 `BrokerClient::init_mock_account` 的 A 实现尊重 `request.account`（此前硬编码空串，只能初始化默认账户）；`account = None` 时请求体与 0.4.1 逐字节一致
 - `MockAccountInitRequest.account` 文档：TW 要求 `MOCK-` 前缀；A 用服务端字符集 `[A-Za-z0-9_-]{1,32}`，空 = 默认账户
 - `docs/a-client-api.md` 补充 A 0.4.2 行为：mock 成交价取委托价、下单执行脱离 HTTP 请求（超时/断开不取消撮合）、启动对账把残留非终态 mock 单判 `Failed`、单边盘口（涨停/跌停/停牌）可交易
+- `docs/a-client-api.md` 补充 A 股响应字段 parity 表、订单状态语义与“服务端不回显字段恒 `None`”说明
 
 ### 兼容性说明
 
 - `a::Order` 是响应类型（仅 `Deserialize`）：新增 `account: Option<String>` 只影响极少用结构体字面量构造它的调用方
 - 若此前通过 `order.extra["account"]` 读取账户名，请改用 `order.account`
+- 若此前通过 `extra` 读取资金/持仓/委托的 wire key（`total_market_value`、`cash_balance`、`total`、`available`、`cost`、`current_price`、`contract_id`、`filled_price`、`created_at_ms`、`updated_at_ms`、`trading_day`、`order_date`、`order_time`、`trade_date`、`trade_type`、`day_pnl`），请改用对应的类型化字段；这些 key 不再出现在 `extra`
 - trait 新方法带默认实现，第三方 `impl BrokerClient` 无需改动
+- `Cached<T>` 新增 `stale`：读取方向源码兼容；仅用结构体字面量构造 `Cached` 的下游需补 `stale` 字段
 
 ---
 

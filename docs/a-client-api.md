@@ -30,7 +30,117 @@ X-Auth-Token: <token>
 - `GET /v1/health`：结构化健康状态，包含同花顺在线、AX 权限、GUI 队列、最近刷新、最近操作、panic、审计可写性
 - `GET /v1/metrics`：Prometheus 文本格式指标
 
-查询接口支持限流；超限返回 `429`。查询失败且本地有最近快照时，会降级返回缓存并在响应中标记 `from_cache: true` 与 `cached_at`。
+查询接口支持限流；超限返回 `429`。查询失败且本地有最近快照时，会降级返回缓存并在响应中标记 `from_cache: true` 与 `cached_at`；快照已过期时还会带 `stale: true`。客户端 `Cached<T>` 同时保留这三个标记（`stale: Option<bool>`，服务端未带该键时为 `None`）。
+
+## 响应字段契约（B6 对齐）
+
+A server 的 JSON 使用面板原名，客户端的 Rust 字段使用语义名。客户端通过 `#[serde(alias = ...)]`
+读取服务端真实字段，并把原有 Rust 字段名保留为反序列化别名；**新增字段一律 `Option`，服务端不回显的
+字段恒为 `None`**。以下 parity 表是客户端与 `stock_broker_a_server` 0.4.2 的验收依据。
+
+### `GET /v1/account` → `AccountFunds` / 统一 `Account`
+
+| server JSON | 语义 | 客户端字段 | 说明 |
+|---|---|---|---|
+| `total_asset` | 总资产 | `total_asset` | 同名 |
+| `total_market_value` | 持仓市值 | `market_value` | `alias` |
+| `cash_balance` | 现金余额 | `cash` | `alias` |
+| `withdrawable` | 可取 | `withdrawable` | 新增 |
+| `available` | 可用 | `available` | 同名 |
+| `frozen` | 冻结 | `frozen` | 同名 |
+| `total_pnl` | 累计盈亏 | `total_pnl` | 新增 |
+| `day_pnl` | 当日盈亏 | `day_pnl` | 新增 |
+| `raw` | 原始面板行 | `extra` | 审计用，不类型化 |
+
+服务端当前不发送 `account` / `currency` / `updated_at`，这三个字段恒为 `None`。
+
+### `GET /v1/positions` → `Position`
+
+| server JSON | 语义 | 客户端字段 | 说明 |
+|---|---|---|---|
+| `total` | 股票余额 | `quantity` | `alias` |
+| `available` | 可用余额 | `available_quantity` | `alias` |
+| `cost` | 成本价 | `cost_price` | `alias` |
+| `current_price` | 现价 | `last_price` | `alias` |
+| `market_value` | 市值 | `market_value` | 同名 |
+| `today_qty` / `yesterday_qty` | 今仓 / 昨仓 | 同名 | 同名 |
+| `symbol` / `name` | 代码 / 名称 | 同名 | 同名 |
+| `raw` | 原始行 | `extra` | 不类型化 |
+
+`market_price` **不加 alias**：服务端不发这个键，统一转换使用
+`market_price: position.market_price.or(position.last_price)` 回退到现价。
+服务端当前不发送 `account` / `pnl` / `pnl_ratio` / `updated_at`，这些字段恒为 `None`。
+
+### 委托 / 成交 / 本地订单
+
+`GET /v1/orders?type=order`（面板委托，server `broker/orders.rs::Order`）：
+
+| server JSON | 语义 | 客户端字段 | 说明 |
+|---|---|---|---|
+| `contract_id` | 合同号 | `order_no` | `alias`；不另设 `contract_id` 字段 |
+| `filled_price` | 成交价 | `fill_price` | `alias` |
+| `order_date` / `order_time` | 委托日期 / 时间 | `order_date` / `order_time` | 新增 |
+| `status` | 状态原文（中文） | `status` | 保持原文 |
+| `quantity` / `filled_quantity` / `price` / `symbol` / `name` / `side` | — | 同名 | 同名 |
+| `raw` | 原始行 | `extra` | 不类型化 |
+
+`GET /v1/orders/{id}`、`POST /v1/orders`、cancel/replace（本地 `OrderRecord`）：
+
+| server JSON | 语义 | 客户端字段 | 说明 |
+|---|---|---|---|
+| `client_order_id` / `status` / `symbol` / `side` / `price` / `quantity` / `dry_run` / `mock` / `account` / `fill_price` / `filled_quantity` / `filled_at_ms` / `message` | — | 同名 | 同名 |
+| `contract_id` | THS 合同号 | `order_no` | `alias` |
+| `created_at_ms` / `updated_at_ms` | 创建 / 更新时间（epoch ms） | `created_at_ms` / `updated_at_ms` | 新增；旧 `created_at` / `updated_at` 保留但恒 `None` |
+| `trading_day` | 交易日 `YYYY-MM-DD` | `trading_day` | 新增 |
+| `cancel_*` / `replace_*` / `previous_*` / `decision_ms` / `request_ms` / `quote_*` / `submit_*` / `fill_ms` / `book_*` | 撤改单与 M7 前向埋点 | `extra` | 保留，不类型化 |
+
+`GET /v1/orders?type=trade`（成交面板，server `Trade`）：
+
+| server JSON | 语义 | 客户端字段 | 说明 |
+|---|---|---|---|
+| `contract_id` | 合同号 | `order_no` | `alias` |
+| `trade_date` / `trade_type` | 成交日期 / 类型 | `trade_date` / `trade_type` | 新增 |
+| `trade_id` / `trade_time` / `symbol` / `name` / `side` / `quantity` / `price` / `amount` | — | 同名 | 同名 |
+| `raw` | 原始行 | `extra` | 不类型化 |
+
+### `GET /v1/pnl` → `Pnl`
+
+| server JSON | 语义 | 客户端字段 | 说明 |
+|---|---|---|---|
+| `day_pnl` | 当日盈亏 | `today_pnl` | `alias` |
+| `total_pnl` | 累计盈亏 | `total_pnl` | 同名 |
+
+服务端当前不发送 `realized_pnl` / `unrealized_pnl` / `total_asset` / `updated_at`，这些字段恒为 `None`。
+
+### 订单状态语义（`Order::state()`）
+
+server 引擎的状态名与直觉**相反**：`Confirmed` = 已成交，`Filled` = 已报（未成或部成）。
+`a::Order::state()` 同时接受本地记录的英文枚举和面板中文原文，返回 `OrderState`：
+
+| 输入 | `OrderState` | 含义 |
+|---|---|---|
+| `Confirmed` | `Filled` | 已成交 |
+| `Filled` | `Working` | 已报 / 未成（引擎把部成也并入 `Filled`） |
+| `Pending` / `Filling` | `Pending` / `Filling` | 待报 / 报单中 |
+| `Cancelled` | `Cancelled` | 已撤 |
+| `Rejected` / `Failed` / `NeedManualReview` | 同名 | 拒绝 / 失败 / 需人工 |
+| `已成` / `全部成交` / `完全成交` | `Filled` | 面板已成交 |
+| `未成` / `未报` / `待报` / `已报` / `已申报` / `正常` | `Working` | 面板已报 |
+| `部分成交` / `部成` | `PartiallyFilled` | 部成 |
+| `已撤` / `已撤销` | `Cancelled` | 已撤 |
+| `已废` / `废单` | `Void` | 废单 |
+| `待撤` | `PendingCancel` | 待撤 |
+| 未知 / 空串 | `None` | — |
+
+`state()` 只读语义化，`status` 字段仍透传服务端原文，wire 契约不变。
+
+### 统一视图
+
+- 统一 `Account` 新增 `total_pnl` / `day_pnl`；`withdrawable` 已有。
+- 统一 `Position.market_price` 在 A 转换中回退到 `last_price`（即 `current_price`）。
+- 统一 `OrderStatus`：`order_no` 由 `contract_id` alias 填充；`created_at_ms` / `updated_at_ms` /
+  `trading_day` / `order_date` / `order_time` 没有统一字段，转换时重新写回统一 `extra`，保持视图无损。
+- 以前读 `extra["total"]`、`extra["cash_balance"]`、`extra["contract_id"]` 等键的调用方应改用类型化字段。
 
 ## 写接口
 

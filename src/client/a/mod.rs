@@ -297,6 +297,9 @@ impl crate::client::broker::BrokerClient for AClient {
             market_value: cached.data.market_value,
             frozen: cached.data.frozen,
             cash: cached.data.cash,
+            withdrawable: cached.data.withdrawable,
+            total_pnl: cached.data.total_pnl,
+            day_pnl: cached.data.day_pnl,
             updated_at: cached.data.updated_at,
             from_cache: cached.from_cache,
             cached_at: cached.cached_at,
@@ -408,7 +411,9 @@ impl From<Position> for crate::types::Position {
             available_quantity: position.available_quantity,
             cost_price: position.cost_price,
             last_price: position.last_price,
-            market_price: position.market_price,
+            // The A server does not return `market_price`; fall back to the
+            // aliased `current_price` (`last_price`) so unified callers see it.
+            market_price: position.market_price.or(position.last_price),
             market_value: position.market_value,
             today_qty: position.today_qty,
             yesterday_qty: position.yesterday_qty,
@@ -455,6 +460,23 @@ impl From<Order> for crate::types::OrderStatus {
         };
         if let Some(filled_at_ms) = order.filled_at_ms {
             extra["filled_at_ms"] = Value::from(filled_at_ms);
+        }
+        // B6: these A fields are typed on `a::Order` but have no dedicated
+        // unified slot. Fold them back so the unified view stays lossless.
+        if let Some(created_at_ms) = order.created_at_ms {
+            extra["created_at_ms"] = Value::from(created_at_ms);
+        }
+        if let Some(updated_at_ms) = order.updated_at_ms {
+            extra["updated_at_ms"] = Value::from(updated_at_ms);
+        }
+        if let Some(trading_day) = order.trading_day {
+            extra["trading_day"] = Value::from(trading_day);
+        }
+        if let Some(order_date) = order.order_date {
+            extra["order_date"] = Value::from(order_date);
+        }
+        if let Some(order_time) = order.order_time {
+            extra["order_time"] = Value::from(order_time);
         }
 
         Self {

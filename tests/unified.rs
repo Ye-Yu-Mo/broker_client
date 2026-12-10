@@ -505,3 +505,179 @@ async fn tw_trait_mock_account_for_reads_a_named_book() {
     assert_eq!(account.account.as_deref(), Some("MOCK-TEST"));
     assert_eq!(account.cash, 100000.0);
 }
+
+#[tokio::test]
+async fn a_account_maps_real_server_json_to_unified_fields() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/account"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "total_asset": 12345.67,
+            "total_market_value": 8000.0,
+            "cash_balance": 4345.67,
+            "withdrawable": 4000.0,
+            "available": 4200.0,
+            "frozen": 145.67,
+            "total_pnl": 123.45,
+            "day_pnl": -6.78,
+            "raw": {"总资产": "12345.67"}
+        })))
+        .mount(&server)
+        .await;
+
+    let client: Box<dyn BrokerClient> = Box::new(a_client(&server));
+    let account = client.account().await.unwrap();
+    assert_eq!(account.total_asset, Some(12345.67));
+    assert_eq!(account.market_value, Some(8000.0));
+    assert_eq!(account.cash, Some(4345.67));
+    assert_eq!(account.withdrawable, Some(4000.0));
+    assert_eq!(account.available, Some(4200.0));
+    assert_eq!(account.frozen, Some(145.67));
+    assert_eq!(account.total_pnl, Some(123.45));
+    assert_eq!(account.day_pnl, Some(-6.78));
+}
+
+#[tokio::test]
+async fn a_positions_map_real_server_json_to_unified_fields() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/positions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([{
+            "symbol": "512100",
+            "name": "沪深300ETF",
+            "total": 1000.0,
+            "available": 900.0,
+            "cost": 3.25,
+            "current_price": 3.30,
+            "market_value": 3300.0,
+            "today_qty": 100.0,
+            "yesterday_qty": 900.0,
+            "raw": ["证券代码", "512100"]
+        }])))
+        .mount(&server)
+        .await;
+
+    let client: Box<dyn BrokerClient> = Box::new(a_client(&server));
+    let positions = client.positions().await.unwrap();
+    assert_eq!(positions.len(), 1);
+    let position = &positions[0];
+    assert_eq!(position.quantity, Some(1000.0));
+    assert_eq!(position.available_quantity, Some(900.0));
+    assert_eq!(position.cost_price, Some(3.25));
+    assert_eq!(position.last_price, Some(3.30));
+    // `market_price` must fall back to the aliased `last_price`.
+    assert_eq!(position.market_price, Some(3.30));
+    assert_eq!(position.market_value, Some(3300.0));
+}
+
+#[tokio::test]
+async fn a_order_record_maps_contract_id_and_keeps_times_in_extra() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/orders/C1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "client_order_id": "C1",
+            "status": "Filled",
+            "symbol": "600000",
+            "side": "buy",
+            "price": 10.0,
+            "quantity": 100.0,
+            "dry_run": false,
+            "mock": true,
+            "account": "factor_maker",
+            "contract_id": "586406",
+            "fill_price": 10.0,
+            "filled_quantity": 100.0,
+            "filled_at_ms": 1787910698040_u64,
+            "created_at_ms": 1787910698040_u64,
+            "updated_at_ms": 1787910698041_u64,
+            "trading_day": "2026-12-10",
+            "message": "委托已挂单，合同编号 586406"
+        })))
+        .mount(&server)
+        .await;
+
+    let client: Box<dyn BrokerClient> = Box::new(a_client(&server));
+    let order = client.get_order("C1").await.unwrap();
+    assert_eq!(order.order_no.as_deref(), Some("586406"));
+    assert_eq!(order.account.as_deref(), Some("factor_maker"));
+    assert_eq!(order.status.as_deref(), Some("Filled"));
+    // The unified view stays lossless: typed A fields without a unified slot
+    // are folded back into `extra`.
+    assert_eq!(order.extra["created_at_ms"], 1787910698040_u64);
+    assert_eq!(order.extra["updated_at_ms"], 1787910698041_u64);
+    assert_eq!(order.extra["trading_day"], "2026-12-10");
+}
+
+#[tokio::test]
+async fn a_pnl_maps_day_pnl_to_today_pnl() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/pnl"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "day_pnl": -12.5,
+            "total_pnl": 99.5
+        })))
+        .mount(&server)
+        .await;
+
+    let pnl = a_client(&server).pnl().await.unwrap();
+    assert_eq!(pnl.data.today_pnl, Some(-12.5));
+    assert_eq!(pnl.data.total_pnl, Some(99.5));
+}
+
+#[tokio::test]
+async fn a_cached_response_exposes_stale() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/positions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "data": [],
+            "from_cache": true,
+            "stale": true,
+            "cached_at": "2026-12-10T01:02:03Z"
+        })))
+        .mount(&server)
+        .await;
+
+    let cached = a_client(&server).positions().await.unwrap();
+    assert!(cached.from_cache);
+    assert_eq!(cached.stale, Some(true));
+    assert!(cached.data.is_empty());
+}
+
+#[tokio::test]
+async fn a_panel_orders_expose_semantic_state() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/orders"))
+        .and(query_param("type", "order"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([
+            {
+                "contract_id": "1",
+                "order_date": "20260826",
+                "order_time": "09:00:00",
+                "symbol": "600000",
+                "status": "已成",
+                "quantity": 100.0,
+                "filled_price": 10.0
+            },
+            {
+                "contract_id": "2",
+                "order_date": "20260826",
+                "order_time": "09:01:00",
+                "symbol": "600000",
+                "status": "已报",
+                "quantity": 100.0
+            }
+        ])))
+        .mount(&server)
+        .await;
+
+    use broker_client::client::a::OrderState;
+    let orders = a_client(&server).list_orders().await.unwrap();
+    assert_eq!(orders.data[0].order_no.as_deref(), Some("1"));
+    assert_eq!(orders.data[0].state(), Some(OrderState::Filled));
+    assert_eq!(orders.data[0].fill_price, Some(10.0));
+    assert_eq!(orders.data[1].state(), Some(OrderState::Working));
+}
