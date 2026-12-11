@@ -607,6 +607,10 @@ pub struct OrderStatus {
     /// TW last error payload.
     #[serde(default)]
     pub last_error: Option<Value>,
+    /// A-share failure classification (`failure` on the wire), when the order
+    /// was rejected/failed. Older records and other brokers leave it `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<OrderFailure>,
     /// Unknown response fields.
     #[serde(default, flatten)]
     pub extra: Value,
@@ -733,6 +737,81 @@ pub struct Account {
     pub extra: Value,
 }
 
+/// AX probe diagnostic embedded in the A-share health response.
+///
+/// `state` is one of `ok` / `timeout` / `skipped_screen_locked` / `unknown`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct HealthProbe {
+    /// Probe state.
+    #[serde(default)]
+    pub state: Option<String>,
+    /// How long the current probe has been running, in milliseconds.
+    #[serde(default)]
+    pub inflight_ms: Option<u64>,
+    /// Epoch milliseconds of the last successful probe.
+    #[serde(default)]
+    pub last_ok_ms: Option<i64>,
+}
+
+/// The most recent refresh failure reported by the A-share server.
+///
+/// The server clears it on the next successful refresh. `code` is one of
+/// `screen_locked` / `account_read_empty` / `account_read_timeout` /
+/// `refresh_failed`.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct RefreshError {
+    /// Failure classification.
+    #[serde(default)]
+    pub code: Option<String>,
+    /// Epoch milliseconds when the failure was recorded.
+    #[serde(default)]
+    pub at_ms: Option<u64>,
+}
+
+/// M7 market-feed health. It does not participate in the overall `status`
+/// decision, but tells callers whether the quote source is currently empty.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct MarketFeedHealth {
+    /// Whether the market feed is currently usable.
+    #[serde(default)]
+    pub ok: Option<bool>,
+    /// `ok` / `feed_empty` / `unknown`.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// Epoch milliseconds when the current state started.
+    #[serde(default)]
+    pub since_ms: Option<u64>,
+    /// Epoch milliseconds of the last check.
+    #[serde(default)]
+    pub last_checked_ms: Option<u64>,
+    /// Number of observed samples.
+    #[serde(default)]
+    pub samples: Option<u64>,
+}
+
+/// Machine-readable classification of a failed order.
+///
+/// Used by [`OrderStatus::failure`] and the A-share `Order` model. `detail`
+/// keeps the server's raw JSON payload.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+pub struct OrderFailure {
+    /// Stable failure code, e.g. `ths_loading` or `halted`.
+    #[serde(default)]
+    pub code: Option<String>,
+    /// Human-readable failure message.
+    #[serde(default)]
+    pub message: Option<String>,
+    /// Whether the caller may retry later.
+    #[serde(default)]
+    pub retryable: Option<bool>,
+    /// Suggested retry delay in milliseconds.
+    #[serde(default)]
+    pub retry_after_ms: Option<u64>,
+    /// Raw server-side detail payload.
+    #[serde(default)]
+    pub detail: Value,
+}
+
 /// Unified health summary.
 ///
 /// This type is intentionally not re-exported at the crate root as `Health`
@@ -785,6 +864,55 @@ pub struct Health {
     /// Health response timestamp.
     #[serde(default)]
     pub timestamp_ms: Option<i64>,
+    /// Single highest-priority health reason (A-share M12 diagnostics).
+    ///
+    /// Read this before the booleans: on `ax_probe_timeout` both
+    /// `ths_online` and `ax_permission` are `None` and must not be treated as
+    /// `false`.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// Every reason that matched in this round, in priority order.
+    #[serde(default)]
+    pub reasons: Vec<String>,
+    /// Whether the caller may retry later.
+    #[serde(default)]
+    pub retryable: Option<bool>,
+    /// Suggested action, e.g. `none` / `unlock_screen` / `resume_panic`.
+    #[serde(default)]
+    pub recommended_action: Option<String>,
+    /// Whether the screen is locked (`None` when the probe is unavailable).
+    #[serde(default)]
+    pub screen_locked: Option<bool>,
+    /// Whether the AX probe hit its hard timeout.
+    #[serde(default)]
+    pub probe_timeout: Option<bool>,
+    /// AX probe diagnostics.
+    #[serde(default)]
+    pub probe: Option<HealthProbe>,
+    /// Most recent refresh failure (cleared on success).
+    #[serde(default)]
+    pub last_refresh_error: Option<RefreshError>,
+    /// Milliseconds since the last successful GUI operation.
+    #[serde(default)]
+    pub gui_idle_ms: Option<u64>,
+    /// Age of the current account snapshot in milliseconds.
+    #[serde(default)]
+    pub snapshot_age_ms: Option<u64>,
+    /// Process uptime in milliseconds.
+    #[serde(default)]
+    pub uptime_ms: Option<u64>,
+    /// M7 market-feed health.
+    #[serde(default)]
+    pub market_feed: Option<MarketFeedHealth>,
+    /// Whether live trading is enabled on the server.
+    #[serde(default)]
+    pub live_enabled: Option<bool>,
+    /// Epoch milliseconds of the last successful GUI operation.
+    #[serde(default)]
+    pub last_gui_ok_ms: Option<i64>,
+    /// Configuration generation counter.
+    #[serde(default)]
+    pub config_generation: Option<u64>,
     /// Whether the TW adapter is ready.
     #[serde(default)]
     pub adapter_ready: Option<bool>,

@@ -27,7 +27,8 @@ X-Auth-Token: <token>
 - `GET /v1/orders/{client_order_id}`：单笔本地订单记录
 - `GET /v1/pnl`：当日盈亏/总盈亏
 - `GET /v1/account/transactions`：资金流水/对账单
-- `GET /v1/health`：结构化健康状态，包含同花顺在线、AX 权限、GUI 队列、最近刷新、最近操作、panic、审计可写性
+- `GET /v1/health`：结构化健康状态，包含同花顺在线、AX 权限、GUI 队列、最近刷新、最近操作、panic、审计可写性，以及 M12 分层诊断（`reason`/`reasons`/`probe`/`last_refresh_error`/`market_feed` 等）
+- `GET /v1/health/live`：毫秒级存活探针，不触碰 AX、不读快照；只证明进程活着
 - `GET /v1/metrics`：Prometheus 文本格式指标
 
 查询接口支持限流；超限返回 `429`。查询失败且本地有最近快照时，会降级返回缓存并在响应中标记 `from_cache: true` 与 `cached_at`；快照已过期时还会带 `stale: true`。客户端 `Cached<T>` 同时保留这三个标记（`stale: Option<bool>`，服务端未带该键时为 `None`）。
@@ -92,7 +93,14 @@ A server 的 JSON 使用面板原名，客户端的 Rust 字段使用语义名�
 | `contract_id` | THS 合同号 | `order_no` | `alias` |
 | `created_at_ms` / `updated_at_ms` | 创建 / 更新时间（epoch ms） | `created_at_ms` / `updated_at_ms` | 新增；旧 `created_at` / `updated_at` 保留但恒 `None` |
 | `trading_day` | 交易日 `YYYY-MM-DD` | `trading_day` | 新增 |
-| `cancel_*` / `replace_*` / `previous_*` / `decision_ms` / `request_ms` / `quote_*` / `submit_*` / `fill_ms` / `book_*` | 撤改单与 M7 前向埋点 | `extra` | 保留，不类型化 |
+| `failure` | 失败分类 `{code,message,retryable,retry_after_ms,detail}` | `failure` | 类型化 `OrderFailure`；无失败或缺省为 `None` |
+| `cancel_requested_at_ms` / `cancel_status` / `cancel_message` / `cancel_attempt_count` | 撤单生命周期 | 同名 | 类型化 |
+| `replace_requested_at_ms` / `replace_status` / `replace_message` / `replace_attempt_count` | 改单生命周期 | 同名 | 类型化 |
+| `previous_price` / `previous_quantity` | 改单前价格 / 数量 | 同名 | 类型化 |
+| `reason` | `CancelOrderResponse.reason` | `reason` | 类型化；`get_order` 无此键时为 `None` |
+| `decision_ms` / `request_ms` / `quote_*` / `submit_*` / `fill_ms` / `book_*` | M7 前向埋点（provisional） | `extra` | 仍在 `extra`，本版不类型化 |
+
+`cancel_*` / `replace_*` / `previous_*` / `reason` 已从 `extra` 提升为类型化字段；M7 前向埋点按原决定继续留在 `extra`。
 
 `GET /v1/orders?type=trade`（成交面板，server `Trade`）：
 
@@ -111,6 +119,62 @@ A server 的 JSON 使用面板原名，客户端的 Rust 字段使用语义名�
 | `total_pnl` | 累计盈亏 | `total_pnl` | 同名 |
 
 服务端当前不发送 `realized_pnl` / `unrealized_pnl` / `total_asset` / `updated_at`，这些字段恒为 `None`。
+
+### `GET /v1/account/transactions` → `Transaction`
+
+server（`src/state/store.rs::Transaction`）逐行返回：
+
+| server JSON | 语义 | 客户端字段 | 说明 |
+|---|---|---|---|
+| `operation` | 业务类型（`买入` / `卖出` / …） | `transaction_type` | `alias` |
+| `date` / `time` | 日期 / 时间 | `date` / `time` | 新增 |
+| `name` | 证券名称 | `name` | 新增 |
+| `quantity` / `price` | 数量 / 价格 | `quantity` / `price` | 新增 |
+| `symbol` / `amount` / `balance` | 代码 / 金额 / 余额 | 同名 | 同名 |
+| `raw` | 原始面板行 | `extra` | 不类型化 |
+
+服务端**不发送** `transaction_id` / `remark` / `created_at`；这些字段为源码兼容保留，恒为 `None`。
+
+### `GET /v1/health` → `Health`（M12 分层诊断）
+
+`Health` 已类型化 server 的机读诊断字段（旧字段保持原样）：
+
+| server JSON | 客户端字段 | 说明 |
+|---|---|---|
+| `reason` | `reason` | 单一原因，按优先级取第一个 |
+| `reasons[]` | `reasons` | 本次全部命中项，同优先级排序 |
+| `retryable` | `retryable` | 是否可稍后重试 |
+| `recommended_action` | `recommended_action` | `none` / `unlock_screen` / `resume_panic` / `inspect_ths_gui` / `grant_accessibility` / `start_ths` / `check_audit_path` / `wait_startup` / `check_service` |
+| `screen_locked` | `screen_locked` | `true` / `false` / `null` |
+| `probe_timeout` | `probe_timeout` | AX 探针硬超时 |
+| `probe{state,inflight_ms,last_ok_ms}` | `probe` | `state` = `ok` / `timeout` / `skipped_screen_locked` / `unknown` |
+| `last_refresh_error{code,at_ms}` | `last_refresh_error` | 最近一次刷新失败（成功清空） |
+| `gui_idle_ms` / `snapshot_age_ms` / `uptime_ms` | 同名 | 诊断数值；无值为 `null` |
+| `market_feed{ok,reason,since_ms,last_checked_ms,samples}` | `market_feed` | M7 行情源健康，不参与 `status` |
+| `live_enabled` / `last_gui_ok_ms` / `config_generation` | 同名 | 运行态 |
+
+`reason` 优先级：
+`ok` → `screen_locked` → `panic_latched` → `ax_probe_timeout` → `ax_permission_denied` →
+`ths_offline` → `audit_unwritable` → `no_snapshot` → `degraded_other`。
+
+**先读 `reason`，不要用布尔判据**：`ax_probe_timeout` 时 `ths_online` / `ax_permission`
+都是 `None`，`bool(None)` 会把超时误判为“未授权 / 同花顺没运行”。
+
+### `GET /v1/health/live` → `HealthLive`
+
+毫秒级存活探针，**不触碰 AX、不读快照**；AX/GUI 卡死时它照样返回 `200`，深状态以
+`GET /v1/health` 为准。客户端入口：`AClient::health_live()`。
+
+| server JSON | 客户端字段 | 说明 |
+|---|---|---|
+| `status` | `status` | 恒为 `alive` |
+| `pid` | `pid` | 进程号 |
+| `version` | `version` | server 版本 |
+| `started_at_ms` / `uptime_ms` | 同名 | 启动时刻 / 运行时长（ms） |
+| `config_generation` | `config_generation` | 配置代次 |
+| `screen_locked` | `screen_locked` | 锁屏状态 |
+| `last_deep_probe_ok_ms` | `last_deep_probe_ok_ms` | 最近一次深探针成功时刻；从未成功为 `null` |
+| `timestamp_ms` | `timestamp_ms` | 响应时间 |
 
 ### 订单状态语义（`Order::state()`）
 
@@ -140,6 +204,10 @@ server 引擎的状态名与直觉**相反**：`Confirmed` = 已成交，`Filled
 - 统一 `Position.market_price` 在 A 转换中回退到 `last_price`（即 `current_price`）。
 - 统一 `OrderStatus`：`order_no` 由 `contract_id` alias 填充；`created_at_ms` / `updated_at_ms` /
   `trading_day` / `order_date` / `order_time` 没有统一字段，转换时重新写回统一 `extra`，保持视图无损。
+- 统一 `OrderStatus.failure: Option<OrderFailure>` 透传 A 的失败分类（`code`/`message`/
+  `retryable`/`retry_after_ms`/`detail`）。
+- 撤改单生命周期字段（`cancel_*` / `replace_*` / `previous_*` / `reason`）同样没有统一字段，
+  转换时写回统一 `extra`。
 - 以前读 `extra["total"]`、`extra["cash_balance"]`、`extra["contract_id"]` 等键的调用方应改用类型化字段。
 
 ## 写接口

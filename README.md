@@ -156,6 +156,45 @@ let client = AClient::new(config);
 `ws_max_reconnect_attempts = 0` 表示事件流无限重连。
 默认值为 `5` 次有限重连。
 
+## A 股 mock 配置
+
+`mock=true` 的订单只在服务端的模拟账户里撮合，**不提交真实委托**；它读取同花顺
+界面的买一/卖一判断此刻能否成交，成交价取委托价。`mock` 与 `dry_run` 互斥：
+
+```rust,no_run
+use broker_client::{AClient, AOrderRequest, ClientConfig, InitMockAccountRequest};
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // base_url 指向 A server；token 与 server 的 `server.token` 一致。
+    let client = AClient::new(
+        ClientConfig::new("http://127.0.0.1:8787")
+            .token("test-token"),
+    );
+
+    // 账户名限制 [A-Za-z0-9_-]{1,32}；已存在时必须 reset=true 才会覆盖。
+    client.init_mock_account(&InitMockAccountRequest {
+        account: "factor_maker".to_owned(),
+        cash: 100_000.0,
+        reset: true,
+        ..Default::default()
+    }).await?;
+
+    // account 决定这笔 mock 单结算到哪个模拟账户。
+    let order = client.submit_order(
+        &AOrderRequest::mock("c1", "512100", "buy", 3.305, 100)
+            .with_account("factor_maker"),
+    ).await?;
+    println!("mock order: {:?}", order.status);
+    Ok(())
+}
+```
+
+- `base_url` 选择 server；`token` 写入 `Authorization: Bearer`；`account` 只影响模拟账户归属。
+- `mock=false`（或不设置）时请求体与旧版逐字节一致：`mock` 字段不发送，`dry_run` 仍按原契约传递。
+- `dry_run=true` 只填表单不点确认，与 `mock` 同时为 `true` 会被客户端提前拒绝（`Error::InvalidRequest`）。
+- 模拟账户未初始化时 `mock` 下单返回 `400`，映射为 `Error::Api`（`message` 为服务端原文）。
+
 ## WebSocket 事件
 
 启用 `ws` feature 后，两个客户端都提供：

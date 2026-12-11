@@ -20,6 +20,7 @@
 
 ### Added
 
+- A 客户端补齐只读覆盖（非破坏增量）：新增 `AClient::health_live()` / `HealthLive`（`GET /v1/health/live`）；`a::Health` 与统一 `Health` 类型化 M12 分层诊断（`reason`/`reasons`/`retryable`/`recommended_action`/`screen_locked`/`probe`/`last_refresh_error`/`market_feed` 等）；`Transaction` 按 server 真实 JSON 对齐（`operation` alias 到 `transaction_type`，新增 `date`/`time`/`name`/`quantity`/`price`）；`a::Order` 与统一 `OrderStatus` 类型化 `failure` 及撤改单生命周期字段（旧 `transaction_id`/`remark`/`created_at` 保留但恒 `None`）
 - A 股 `Order` 新增类型化 `account` 字段，对应 A server 0.4.2 的 `OrderRecord.account`（这笔 mock 单落在哪个模拟账户）；不再落在 `extra`
 - 统一 `OrderStatus.account` 在 A 的 `Order` 转换中回填，`Box<dyn BrokerClient>` 可归因每笔 mock 单
 - `BrokerClient::mock_account_for(account)` 默认方法（第三方实现继承 `Error::InvalidRequest`），A 走 `GET /v1/mock/account?account=<name>`，TW 走 `GET /api/v1/mock/accounts/{account}`

@@ -647,6 +647,119 @@ async fn a_cached_response_exposes_stale() {
 }
 
 #[tokio::test]
+async fn a_health_maps_m12_diagnostics_to_unified_fields() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/health"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "status": "degraded",
+            "reason": "ax_probe_timeout",
+            "reasons": ["ax_probe_timeout", "ths_offline"],
+            "retryable": true,
+            "recommended_action": "inspect_ths_gui",
+            "screen_locked": null,
+            "probe_timeout": true,
+            "probe": {"state": "timeout", "inflight_ms": 1000, "last_ok_ms": 1787910000000_i64},
+            "ths_online": null,
+            "ax_permission": null,
+            "last_refresh_error": {"code": "account_read_timeout", "at_ms": 1787910500000_u64},
+            "market_feed": {
+                "ok": true,
+                "reason": "ok",
+                "since_ms": 1787910000000_u64,
+                "last_checked_ms": 1787911000000_u64,
+                "samples": 4
+            },
+            "live_enabled": true,
+            "last_gui_ok_ms": 1787910698000_i64,
+            "config_generation": 11,
+            "gui_idle_ms": 300000,
+            "snapshot_age_ms": 120000,
+            "uptime_ms": 1038040
+        })))
+        .mount(&server)
+        .await;
+
+    let client: Box<dyn BrokerClient> = Box::new(a_client(&server));
+    let health = client.health().await.unwrap();
+    assert_eq!(health.reason.as_deref(), Some("ax_probe_timeout"));
+    assert_eq!(health.reasons, ["ax_probe_timeout", "ths_offline"]);
+    assert_eq!(health.retryable, Some(true));
+    assert_eq!(
+        health.recommended_action.as_deref(),
+        Some("inspect_ths_gui")
+    );
+    assert_eq!(health.screen_locked, None);
+    assert_eq!(health.probe_timeout, Some(true));
+    assert_eq!(health.ths_online, None);
+    assert_eq!(
+        health.probe.as_ref().unwrap().state.as_deref(),
+        Some("timeout")
+    );
+    assert_eq!(
+        health.last_refresh_error.as_ref().unwrap().code.as_deref(),
+        Some("account_read_timeout")
+    );
+    assert_eq!(health.market_feed.as_ref().unwrap().ok, Some(true));
+    assert_eq!(health.live_enabled, Some(true));
+    assert_eq!(health.last_gui_ok_ms, Some(1787910698000));
+    assert_eq!(health.config_generation, Some(11));
+    assert_eq!(health.gui_idle_ms, Some(300000));
+    assert_eq!(health.snapshot_age_ms, Some(120000));
+    assert_eq!(health.uptime_ms, Some(1038040));
+}
+
+#[tokio::test]
+async fn a_order_failure_and_lifecycle_reach_the_unified_view() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/v1/orders/F1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "client_order_id": "F1",
+            "status": "Failed",
+            "symbol": "600000",
+            "failure": {
+                "code": "ths_loading",
+                "message": "盘口加载中",
+                "retryable": true,
+                "retry_after_ms": 30000,
+                "detail": {"panel": "quote"}
+            },
+            "cancel_requested_at_ms": 1787910698000_u64,
+            "cancel_status": "confirmed",
+            "cancel_message": "已撤",
+            "cancel_attempt_count": 2,
+            "replace_status": "failed",
+            "replace_attempt_count": 1,
+            "previous_price": 10.0,
+            "previous_quantity": 100.0
+        })))
+        .mount(&server)
+        .await;
+
+    let client: Box<dyn BrokerClient> = Box::new(a_client(&server));
+    let order = client.get_order("F1").await.unwrap();
+
+    let failure = order.failure.as_ref().expect("typed failure");
+    assert_eq!(failure.code.as_deref(), Some("ths_loading"));
+    assert_eq!(failure.retryable, Some(true));
+    assert_eq!(failure.retry_after_ms, Some(30000));
+
+    // Lifecycle fields have no unified slot; they must be folded back into
+    // `extra` so the unified view stays lossless.
+    assert_eq!(order.extra["cancel_requested_at_ms"], 1787910698000_u64);
+    assert_eq!(order.extra["cancel_status"], "confirmed");
+    assert_eq!(order.extra["cancel_message"], "已撤");
+    assert_eq!(order.extra["cancel_attempt_count"], 2);
+    assert_eq!(order.extra["replace_status"], "failed");
+    assert_eq!(order.extra["replace_attempt_count"], 1);
+    assert_eq!(order.extra["previous_price"], 10.0);
+    assert_eq!(order.extra["previous_quantity"], 100.0);
+    // `failure` is typed, not duplicated in the catch-all.
+    assert!(order.extra.get("failure").is_none());
+}
+
+#[tokio::test]
 async fn a_panel_orders_expose_semantic_state() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

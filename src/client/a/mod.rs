@@ -120,6 +120,16 @@ impl AClient {
         self.a_get("/v1/health").await
     }
 
+    /// Calls `GET /v1/health/live` and returns the liveness probe.
+    ///
+    /// The server answers in milliseconds without touching AX or reading the
+    /// snapshot, so a successful call only proves the process is alive. A dead
+    /// AX/GUI still returns `200`; read [`Self::health_info`] for the deep
+    /// state.
+    pub async fn health_live(&self) -> Result<HealthLive> {
+        self.a_get("/v1/health/live").await
+    }
+
     /// Calls `GET /v1/metrics` and returns the raw Prometheus text.
     pub async fn metrics(&self) -> Result<String> {
         self.http.get_text("/v1/metrics").await
@@ -283,6 +293,21 @@ impl crate::client::broker::BrokerClient for AClient {
             audit_writable: health.audit_writable,
             version: health.version,
             timestamp_ms: health.timestamp_ms,
+            reason: health.reason,
+            reasons: health.reasons,
+            retryable: health.retryable,
+            recommended_action: health.recommended_action,
+            screen_locked: health.screen_locked,
+            probe_timeout: health.probe_timeout,
+            probe: health.probe,
+            last_refresh_error: health.last_refresh_error,
+            gui_idle_ms: health.gui_idle_ms,
+            snapshot_age_ms: health.snapshot_age_ms,
+            uptime_ms: health.uptime_ms,
+            market_feed: health.market_feed,
+            live_enabled: health.live_enabled,
+            last_gui_ok_ms: health.last_gui_ok_ms,
+            config_generation: health.config_generation,
             ..Default::default()
         })
     }
@@ -478,6 +503,42 @@ impl From<Order> for crate::types::OrderStatus {
         if let Some(order_time) = order.order_time {
             extra["order_time"] = Value::from(order_time);
         }
+        // M3: cancel/replace lifecycle fields are typed on `a::Order` but have
+        // no dedicated unified slot; fold them back so the unified view stays
+        // lossless.
+        if let Some(value) = order.cancel_requested_at_ms {
+            extra["cancel_requested_at_ms"] = Value::from(value);
+        }
+        if let Some(value) = order.cancel_status {
+            extra["cancel_status"] = Value::from(value);
+        }
+        if let Some(value) = order.cancel_message {
+            extra["cancel_message"] = Value::from(value);
+        }
+        if let Some(value) = order.cancel_attempt_count {
+            extra["cancel_attempt_count"] = Value::from(value);
+        }
+        if let Some(value) = order.replace_requested_at_ms {
+            extra["replace_requested_at_ms"] = Value::from(value);
+        }
+        if let Some(value) = order.replace_status {
+            extra["replace_status"] = Value::from(value);
+        }
+        if let Some(value) = order.replace_message {
+            extra["replace_message"] = Value::from(value);
+        }
+        if let Some(value) = order.replace_attempt_count {
+            extra["replace_attempt_count"] = Value::from(value);
+        }
+        if let Some(value) = order.previous_price {
+            extra["previous_price"] = Value::from(value);
+        }
+        if let Some(value) = order.previous_quantity {
+            extra["previous_quantity"] = Value::from(value);
+        }
+        if let Some(value) = order.reason {
+            extra["reason"] = Value::from(value);
+        }
 
         Self {
             client_order_id: order.client_order_id,
@@ -497,6 +558,7 @@ impl From<Order> for crate::types::OrderStatus {
             mock: order.mock,
             created_at: order.created_at,
             updated_at: order.updated_at,
+            failure: order.failure,
             extra,
             ..Default::default()
         }
@@ -566,6 +628,159 @@ mod tests {
         assert_eq!(health.last_refresh_at_ms, Some(1787910698040));
         assert_eq!(health.timestamp_ms, Some(1787911033806));
         assert!(health.panic.is_some());
+    }
+
+    #[tokio::test]
+    async fn health_live_hits_v1_health_live_and_parses_probe() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/health/live"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "status": "alive",
+                "pid": 4242,
+                "version": "0.4.2",
+                "started_at_ms": 1787910000000_u64,
+                "uptime_ms": 1038040_u64,
+                "config_generation": 7,
+                "screen_locked": false,
+                "last_deep_probe_ok_ms": null,
+                "timestamp_ms": 1787911038040_u64,
+                "future_field": 1
+            })))
+            .mount(&server)
+            .await;
+
+        let live = client(&server).health_live().await.unwrap();
+        assert_eq!(live.status.as_deref(), Some("alive"));
+        assert_eq!(live.pid, Some(4242));
+        assert_eq!(live.uptime_ms, Some(1038040));
+        assert_eq!(live.config_generation, Some(7));
+        assert_eq!(live.screen_locked, Some(false));
+        assert_eq!(live.last_deep_probe_ok_ms, None);
+        assert_eq!(live.timestamp_ms, Some(1787911038040));
+        assert_eq!(live.extra["future_field"], 1);
+    }
+
+    #[tokio::test]
+    async fn health_live_maps_404_to_api_error() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/health/live"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+                "code": "error",
+                "message": "not found",
+                "detail": {}
+            })))
+            .mount(&server)
+            .await;
+
+        match client(&server).health_live().await.unwrap_err() {
+            crate::error::Error::Api { code, message, .. } => {
+                assert_eq!(code, "error");
+                assert_eq!(message, "not found");
+            }
+            other => panic!("expected Api error, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn health_info_parses_m12_diagnostics_over_the_wire() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/health"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "status": "degraded",
+                "reason": "screen_locked",
+                "reasons": ["screen_locked"],
+                "retryable": false,
+                "recommended_action": "unlock_screen",
+                "screen_locked": true,
+                "probe_timeout": false,
+                "probe": {"state": "skipped_screen_locked", "inflight_ms": null, "last_ok_ms": null},
+                "ths_online": null,
+                "ax_permission": null,
+                "last_refresh_error": {"code": "screen_locked", "at_ms": 1787910500000_u64},
+                "market_feed": {"ok": null, "reason": "unknown", "since_ms": null, "last_checked_ms": null, "samples": 0},
+                "live_enabled": false,
+                "config_generation": 3
+            })))
+            .mount(&server)
+            .await;
+
+        let health = client(&server).health_info().await.unwrap();
+        assert_eq!(health.reason.as_deref(), Some("screen_locked"));
+        assert_eq!(health.reasons, ["screen_locked"]);
+        assert_eq!(health.retryable, Some(false));
+        assert_eq!(health.recommended_action.as_deref(), Some("unlock_screen"));
+        assert_eq!(health.screen_locked, Some(true));
+        assert_eq!(
+            health.probe.as_ref().unwrap().state.as_deref(),
+            Some("skipped_screen_locked")
+        );
+        assert_eq!(
+            health.last_refresh_error.as_ref().unwrap().code.as_deref(),
+            Some("screen_locked")
+        );
+        assert_eq!(
+            health.market_feed.as_ref().unwrap().reason.as_deref(),
+            Some("unknown")
+        );
+        assert_eq!(health.live_enabled, Some(false));
+        assert_eq!(health.config_generation, Some(3));
+        assert!(health.extra.get("reason").is_none());
+    }
+
+    #[tokio::test]
+    async fn get_order_parses_failure_and_lifecycle_fields() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/orders/F1"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "client_order_id": "F1",
+                "status": "Failed",
+                "failure": {
+                    "code": "halted",
+                    "message": "停牌",
+                    "retryable": false,
+                    "retry_after_ms": 0,
+                    "detail": {"reason": "halted"}
+                },
+                "cancel_requested_at_ms": 1787910698000_u64,
+                "cancel_status": "failed",
+                "cancel_attempt_count": 1,
+                "previous_price": 10.0
+            })))
+            .mount(&server)
+            .await;
+
+        let cached = client(&server).get_order("F1").await.unwrap();
+        let failure = cached.data.failure.as_ref().unwrap();
+        assert_eq!(failure.code.as_deref(), Some("halted"));
+        assert_eq!(failure.retryable, Some(false));
+        assert_eq!(cached.data.cancel_status.as_deref(), Some("failed"));
+        assert_eq!(cached.data.cancel_attempt_count, Some(1));
+        assert_eq!(cached.data.previous_price, Some(10.0));
+        assert!(cached.data.extra.get("failure").is_none());
+    }
+
+    #[tokio::test]
+    async fn cancel_order_parses_reason_from_response() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/orders/C001/cancel"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "client_order_id": "C001",
+                "status": "Cancelled",
+                "reason": "manual"
+            })))
+            .mount(&server)
+            .await;
+
+        let order = client(&server)
+            .cancel_order("C001", Some("manual"))
+            .await
+            .unwrap();
+        assert_eq!(order.reason.as_deref(), Some("manual"));
     }
 
     #[tokio::test]
@@ -867,6 +1082,7 @@ mod tests {
             ("GET", "/v1/pnl"),
             ("GET", "/v1/account/transactions"),
             ("GET", "/v1/health"),
+            ("GET", "/v1/health/live"),
             ("GET", "/v1/metrics"),
             ("POST", "/v1/refresh"),
             ("POST", "/v1/notify/test"),
@@ -898,6 +1114,7 @@ mod tests {
         assert!(a.transactions().await.is_err());
         assert!(a.health().await.is_err());
         assert!(a.health_info().await.is_err());
+        assert!(a.health_live().await.is_err());
         assert!(a.metrics().await.is_err());
         assert!(a.refresh().await.is_err());
         assert!(a.notify_test().await.is_err());

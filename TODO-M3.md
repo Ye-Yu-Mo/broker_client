@@ -1,5 +1,6 @@
 ---
-status: todo_ready
+sha: f792a5fcdd078c780f524cf9739909a13d317ef2
+status: accepted
 tdd: false
 ---
 
@@ -184,15 +185,15 @@ README mock 配置示例与 parity 文档。
 
 ## 3. 验收标准
 
-- [ ] `cargo test --locked --all-features` 全绿（含新增用例）。
-- [ ] `cargo fmt -p broker_client -- --check`、`cargo clippy --locked --all-targets --all-features -- -D warnings`、`cargo doc --no-deps --all-features` 全绿。
-- [ ] `AClient::health_live()` 命中 `/v1/health/live` 并解析全部字段。
-- [ ] `a::Health` / 统一 `Health` 可类型化读取 `reason`/`reasons`/`retryable`/`recommended_action`/`screen_locked`/`probe`/`last_refresh_error`/`market_feed`/诊断数值。
-- [ ] `Transaction` 能从 server 真实字段读取 `operation`/`date`/`time`/`name`/`quantity`/`price`。
-- [ ] `a::Order`/统一 `OrderStatus` 有类型化 `failure`；cancel/replace 生命周期字段类型化且统一视图无损。
-- [ ] 请求体序列化与 M2 基线逐字节一致（不新增/不删字段）。
-- [ ] README 有 mock base_url/token/account 示例；`docs/a-client-api.md` parity 表已更新。
-- [ ] 无越界文件（仅 §0.1 列出 7 个）；`Cargo.toml`/`Cargo.lock`/TW 未改。
+- [x] `cargo test --locked --all-features` 全绿（含新增用例）。
+- [x] `cargo fmt -p broker_client -- --check`、`cargo clippy --locked --all-targets --all-features -- -D warnings`、`cargo doc --no-deps --all-features` 全绿。
+- [x] `AClient::health_live()` 命中 `/v1/health/live` 并解析全部字段。
+- [x] `a::Health` / 统一 `Health` 可类型化读取 `reason`/`reasons`/`retryable`/`recommended_action`/`screen_locked`/`probe`/`last_refresh_error`/`market_feed`/诊断数值。
+- [x] `Transaction` 能从 server 真实字段读取 `operation`/`date`/`time`/`name`/`quantity`/`price`。
+- [x] `a::Order`/统一 `OrderStatus` 有类型化 `failure`；cancel/replace 生命周期字段类型化且统一视图无损。
+- [x] 请求体序列化与 M2 基线逐字节一致（不新增/不删字段）。
+- [x] README 有 mock base_url/token/account 示例；`docs/a-client-api.md` parity 表已更新。
+- [x] 无越界文件（仅 §0.1 列出 7 个）；`Cargo.toml`/`Cargo.lock`/TW 未改。
 
 ## 4. 证据要求
 
@@ -220,3 +221,10 @@ evidence_run(repo="broker_client", milestone="M3", command="cargo doc --no-deps 
   `commit_request`，用户/main 批准后提交。**不 push、不打 tag、不部署。**
 - 提交信息建议：`feat(M3): 补齐 A 客户端 health/live、M12 诊断、流水与订单失败分类（非破坏）`。
 - 交付后由 main 决定是否 bump 版本/打 tag；本 M 不做。
+
+## 验收记录
+
+- 2026-12-11T07:41:18.885Z **通过** by plan — head f792a5fc (dirty)
+  - 依据: cargo doc --no-deps --all-features (exit 0)
+  - 说明: plan 复核：7 个影响文件内（另 M3 证据文件），scope_check PASS；lane 内实测 cargo test 189+16 全绿、fmt/clippy/doc 全绿；health_live/M12/Transaction/failure/生命周期/README mock 示例全部符合 TODO-M3 §3；请求体字节断言未改，Cargo.toml/Cargo.lock/TW 未动。 注意：最新证据之后工作区又发生了变化，建议重新跑 evidence_run。
+

@@ -7,6 +7,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::types::{HealthProbe, MarketFeedHealth, OrderFailure, RefreshError};
+
 /// A query response that may have been served from a local cache snapshot.
 ///
 /// The A server can downgrade a failed read to the most recent local snapshot
@@ -257,6 +259,44 @@ pub struct Order {
     /// Panel order time (for example `09:00:00`).
     #[serde(default)]
     pub order_time: Option<String>,
+    /// Machine-readable failure classification for rejected/failed orders.
+    #[serde(default)]
+    pub failure: Option<OrderFailure>,
+    /// Epoch ms when the last cancel was requested.
+    #[serde(default)]
+    pub cancel_requested_at_ms: Option<u64>,
+    /// Cancel lifecycle state: `requested` / `confirmed` / `failed` /
+    /// `need_manual_review`.
+    #[serde(default)]
+    pub cancel_status: Option<String>,
+    /// Cancel lifecycle message.
+    #[serde(default)]
+    pub cancel_message: Option<String>,
+    /// Number of cancel attempts so far.
+    #[serde(default)]
+    pub cancel_attempt_count: Option<u32>,
+    /// Epoch ms when the last replace was requested.
+    #[serde(default)]
+    pub replace_requested_at_ms: Option<u64>,
+    /// Replace lifecycle state: `requested` / `confirmed` / `failed` /
+    /// `need_manual_review`.
+    #[serde(default)]
+    pub replace_status: Option<String>,
+    /// Replace lifecycle message.
+    #[serde(default)]
+    pub replace_message: Option<String>,
+    /// Number of replace attempts so far.
+    #[serde(default)]
+    pub replace_attempt_count: Option<u32>,
+    /// Original price before the last successful replace.
+    #[serde(default)]
+    pub previous_price: Option<f64>,
+    /// Original quantity before the last successful replace.
+    #[serde(default)]
+    pub previous_quantity: Option<f64>,
+    /// Cancel reason echoed by `POST /v1/orders/{id}/cancel`.
+    #[serde(default)]
+    pub reason: Option<String>,
     /// Unknown response fields.
     #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
     pub extra: Value,
@@ -427,14 +467,35 @@ pub struct Pnl {
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Transaction {
     /// Transaction identifier.
+    ///
+    /// Kept for source compatibility: the A server does not send this key, so
+    /// it is always `None`.
     #[serde(default)]
     pub transaction_id: Option<String>,
-    /// Transaction type, e.g. `buy`, `sell`, `deposit`.
-    #[serde(default)]
+    /// Transaction type / operation, e.g. `买入`, `卖出`, `deposit`.
+    ///
+    /// The server sends this as `operation`; the alias keeps the historical
+    /// field name readable from both spellings.
+    #[serde(default, alias = "operation")]
     pub transaction_type: Option<String>,
     /// Related symbol, when applicable.
     #[serde(default)]
     pub symbol: Option<String>,
+    /// Stock name, if sent.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Transaction date (for example `20260826`).
+    #[serde(default)]
+    pub date: Option<String>,
+    /// Transaction time (for example `09:00:00`).
+    #[serde(default)]
+    pub time: Option<String>,
+    /// Quantity, if sent.
+    #[serde(default)]
+    pub quantity: Option<f64>,
+    /// Price, if sent.
+    #[serde(default)]
+    pub price: Option<f64>,
     /// Transaction amount.
     #[serde(default)]
     pub amount: Option<f64>,
@@ -442,11 +503,58 @@ pub struct Transaction {
     #[serde(default)]
     pub balance: Option<f64>,
     /// Free-form remark.
+    ///
+    /// Kept for source compatibility: the A server does not send this key, so
+    /// it is always `None`.
     #[serde(default)]
     pub remark: Option<String>,
     /// Transaction time.
+    ///
+    /// Kept for source compatibility: the A server sends `date` / `time`
+    /// instead, so this field is always `None`.
     #[serde(default)]
     pub created_at: Option<String>,
+    /// Unknown response fields.
+    #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
+    pub extra: Value,
+}
+
+/// Liveness probe returned by `GET /v1/health/live`.
+///
+/// The server answers in milliseconds without touching AX or reading the
+/// snapshot, so this only proves the process is alive. A dead AX/GUI still
+/// returns `200` here; read [`Health`] for the deep state.
+///
+/// Every field is optional: older servers may omit later additions.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct HealthLive {
+    /// Always `alive`.
+    #[serde(default)]
+    pub status: Option<String>,
+    /// Server process id.
+    #[serde(default)]
+    pub pid: Option<u32>,
+    /// Server version.
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Process start time (epoch ms).
+    #[serde(default)]
+    pub started_at_ms: Option<u64>,
+    /// Process uptime in milliseconds.
+    #[serde(default)]
+    pub uptime_ms: Option<u64>,
+    /// Configuration generation counter.
+    #[serde(default)]
+    pub config_generation: Option<u64>,
+    /// Whether the screen is locked.
+    #[serde(default)]
+    pub screen_locked: Option<bool>,
+    /// Epoch milliseconds of the last successful deep `/v1/health` probe.
+    #[serde(default)]
+    pub last_deep_probe_ok_ms: Option<u64>,
+    /// Response timestamp (epoch ms).
+    #[serde(default)]
+    pub timestamp_ms: Option<u64>,
     /// Unknown response fields.
     #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
     pub extra: Value,
@@ -501,6 +609,61 @@ pub struct Health {
     /// Health response timestamp, if present.
     #[serde(default)]
     pub timestamp_ms: Option<i64>,
+    /// Single highest-priority reason (M12 layered diagnostics).
+    ///
+    /// `ok` / `screen_locked` / `panic_latched` / `ax_probe_timeout` /
+    /// `ax_permission_denied` / `ths_offline` / `audit_unwritable` /
+    /// `no_snapshot` / `degraded_other`.
+    ///
+    /// Read this before [`Self::ths_online`] / [`Self::ax_permission`]: on
+    /// `ax_probe_timeout` both booleans are `None`, and treating `None` as
+    /// `false` misreports a timeout as a permission problem.
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// Every reason that matched in this round, in priority order.
+    #[serde(default)]
+    pub reasons: Vec<String>,
+    /// Whether the caller may retry later.
+    #[serde(default)]
+    pub retryable: Option<bool>,
+    /// Suggested action (`none` / `unlock_screen` / `resume_panic` /
+    /// `inspect_ths_gui` / `grant_accessibility` / `start_ths` /
+    /// `check_audit_path` / `wait_startup` / `check_service`).
+    #[serde(default)]
+    pub recommended_action: Option<String>,
+    /// Whether the screen is locked; `None` when the probe is unavailable.
+    #[serde(default)]
+    pub screen_locked: Option<bool>,
+    /// Whether the AX probe hit its hard timeout.
+    #[serde(default)]
+    pub probe_timeout: Option<bool>,
+    /// AX probe diagnostics.
+    #[serde(default)]
+    pub probe: Option<HealthProbe>,
+    /// Most recent refresh failure; cleared by the next successful refresh.
+    #[serde(default)]
+    pub last_refresh_error: Option<RefreshError>,
+    /// Milliseconds since the last successful GUI operation.
+    #[serde(default)]
+    pub gui_idle_ms: Option<u64>,
+    /// Age of the current account snapshot in milliseconds.
+    #[serde(default)]
+    pub snapshot_age_ms: Option<u64>,
+    /// Process uptime in milliseconds.
+    #[serde(default)]
+    pub uptime_ms: Option<u64>,
+    /// M7 market-feed health (does not affect `status`).
+    #[serde(default)]
+    pub market_feed: Option<MarketFeedHealth>,
+    /// Whether live trading is enabled on the server.
+    #[serde(default)]
+    pub live_enabled: Option<bool>,
+    /// Epoch milliseconds of the last successful GUI operation.
+    #[serde(default)]
+    pub last_gui_ok_ms: Option<i64>,
+    /// Configuration generation counter.
+    #[serde(default)]
+    pub config_generation: Option<u64>,
     /// Unknown response fields.
     #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
     pub extra: Value,
@@ -1849,5 +2012,280 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(explicit_false.stale, Some(false));
+    }
+
+    #[test]
+    fn health_live_parses_all_fields_and_keeps_unknown_ones() {
+        let live: HealthLive = serde_json::from_value(json!({
+            "status": "alive",
+            "pid": 4242,
+            "version": "0.4.2",
+            "started_at_ms": 1787910000000_u64,
+            "uptime_ms": 1038040_u64,
+            "config_generation": 7,
+            "screen_locked": false,
+            "last_deep_probe_ok_ms": 1787911000000_u64,
+            "timestamp_ms": 1787911038040_u64,
+            "future_field": {"x": 1}
+        }))
+        .unwrap();
+        assert_eq!(live.status.as_deref(), Some("alive"));
+        assert_eq!(live.pid, Some(4242));
+        assert_eq!(live.version.as_deref(), Some("0.4.2"));
+        assert_eq!(live.started_at_ms, Some(1787910000000));
+        assert_eq!(live.uptime_ms, Some(1038040));
+        assert_eq!(live.config_generation, Some(7));
+        assert_eq!(live.screen_locked, Some(false));
+        assert_eq!(live.last_deep_probe_ok_ms, Some(1787911000000));
+        assert_eq!(live.timestamp_ms, Some(1787911038040));
+        assert_eq!(live.extra["future_field"]["x"], 1);
+
+        let minimal: HealthLive = serde_json::from_value(json!({"status": "alive"})).unwrap();
+        assert_eq!(minimal.pid, None);
+        assert_eq!(minimal.last_deep_probe_ok_ms, None);
+    }
+
+    #[test]
+    fn health_parses_m12_layered_diagnostics() {
+        let health: Health = serde_json::from_value(json!({
+            "status": "degraded",
+            "reason": "ax_probe_timeout",
+            "reasons": ["ax_probe_timeout", "ths_offline"],
+            "retryable": true,
+            "recommended_action": "inspect_ths_gui",
+            "screen_locked": false,
+            "probe_timeout": true,
+            "probe": {
+                "state": "timeout",
+                "inflight_ms": 1000,
+                "last_ok_ms": 1787910000000_i64
+            },
+            "ths_online": null,
+            "ax_permission": null,
+            "gui_queue_depth": 0,
+            "gui_busy": false,
+            "last_refresh_at_ms": 1787910698040_i64,
+            "last_order_success": true,
+            "last_cancel_success": false,
+            "last_gui_ok_ms": 1787910698000_i64,
+            "live_enabled": true,
+            "market_feed": {
+                "ok": false,
+                "reason": "feed_empty",
+                "since_ms": 1787910000000_u64,
+                "last_checked_ms": 1787911000000_u64,
+                "samples": 12
+            },
+            "config_generation": 9,
+            "version": "0.4.2",
+            "panic": {"panicked": false},
+            "audit_writable": true,
+            "last_refresh_error": {"code": "refresh_failed", "at_ms": 1787910500000_u64},
+            "gui_idle_ms": 300000,
+            "snapshot_age_ms": 120000,
+            "uptime_ms": 1038040,
+            "timestamp_ms": 1787911038040_i64
+        }))
+        .unwrap();
+
+        assert_eq!(health.reason.as_deref(), Some("ax_probe_timeout"));
+        assert_eq!(health.reasons, ["ax_probe_timeout", "ths_offline"]);
+        assert_eq!(health.retryable, Some(true));
+        assert_eq!(
+            health.recommended_action.as_deref(),
+            Some("inspect_ths_gui")
+        );
+        assert_eq!(health.screen_locked, Some(false));
+        assert_eq!(health.probe_timeout, Some(true));
+        // A probe timeout leaves both booleans null; callers must read `reason`.
+        assert_eq!(health.ths_online, None);
+        assert_eq!(health.ax_permission, None);
+
+        let probe = health.probe.as_ref().unwrap();
+        assert_eq!(probe.state.as_deref(), Some("timeout"));
+        assert_eq!(probe.inflight_ms, Some(1000));
+        assert_eq!(probe.last_ok_ms, Some(1787910000000));
+
+        let error = health.last_refresh_error.as_ref().unwrap();
+        assert_eq!(error.code.as_deref(), Some("refresh_failed"));
+        assert_eq!(error.at_ms, Some(1787910500000));
+
+        let feed = health.market_feed.as_ref().unwrap();
+        assert_eq!(feed.ok, Some(false));
+        assert_eq!(feed.reason.as_deref(), Some("feed_empty"));
+        assert_eq!(feed.since_ms, Some(1787910000000));
+        assert_eq!(feed.last_checked_ms, Some(1787911000000));
+        assert_eq!(feed.samples, Some(12));
+
+        assert_eq!(health.gui_idle_ms, Some(300000));
+        assert_eq!(health.snapshot_age_ms, Some(120000));
+        assert_eq!(health.uptime_ms, Some(1038040));
+        assert_eq!(health.live_enabled, Some(true));
+        assert_eq!(health.last_gui_ok_ms, Some(1787910698000));
+        assert_eq!(health.config_generation, Some(9));
+
+        for key in [
+            "reason",
+            "reasons",
+            "retryable",
+            "recommended_action",
+            "screen_locked",
+            "probe_timeout",
+            "probe",
+            "last_refresh_error",
+            "gui_idle_ms",
+            "snapshot_age_ms",
+            "uptime_ms",
+            "market_feed",
+            "live_enabled",
+            "last_gui_ok_ms",
+            "config_generation",
+        ] {
+            assert!(health.extra.get(key).is_none(), "{key} must be typed");
+        }
+    }
+
+    #[test]
+    fn transaction_parses_real_server_operation_shape() {
+        let tx: Transaction = serde_json::from_value(json!({
+            "date": "20260826",
+            "time": "09:00:00",
+            "symbol": "600000",
+            "name": "浦发银行",
+            "operation": "买入",
+            "quantity": 100,
+            "price": 10,
+            "amount": 1000,
+            "balance": 5000,
+            "raw": []
+        }))
+        .unwrap();
+        assert_eq!(tx.transaction_type.as_deref(), Some("买入"));
+        assert_eq!(tx.date.as_deref(), Some("20260826"));
+        assert_eq!(tx.time.as_deref(), Some("09:00:00"));
+        assert_eq!(tx.name.as_deref(), Some("浦发银行"));
+        assert_eq!(tx.symbol.as_deref(), Some("600000"));
+        assert_eq!(tx.quantity, Some(100.0));
+        assert_eq!(tx.price, Some(10.0));
+        assert_eq!(tx.amount, Some(1000.0));
+        assert_eq!(tx.balance, Some(5000.0));
+        // Fields the server never sends stay `None` for source compatibility.
+        assert_eq!(tx.transaction_id, None);
+        assert_eq!(tx.remark, None);
+        assert_eq!(tx.created_at, None);
+        for key in [
+            "date",
+            "time",
+            "symbol",
+            "name",
+            "operation",
+            "quantity",
+            "price",
+            "amount",
+            "balance",
+        ] {
+            assert!(tx.extra.get(key).is_none(), "{key} must be typed");
+        }
+    }
+
+    #[test]
+    fn transaction_still_parses_legacy_client_shape() {
+        let tx: Transaction = serde_json::from_value(json!({
+            "transaction_id": "X1",
+            "transaction_type": "buy",
+            "symbol": "600000",
+            "amount": -100.0,
+            "remark": "manual",
+            "created_at": "2026-08-26T09:00:00Z"
+        }))
+        .unwrap();
+        assert_eq!(tx.transaction_id.as_deref(), Some("X1"));
+        assert_eq!(tx.transaction_type.as_deref(), Some("buy"));
+        assert_eq!(tx.amount, Some(-100.0));
+        assert_eq!(tx.remark.as_deref(), Some("manual"));
+        assert_eq!(tx.created_at.as_deref(), Some("2026-08-26T09:00:00Z"));
+        assert_eq!(tx.date, None);
+        assert_eq!(tx.quantity, None);
+    }
+
+    #[test]
+    fn order_parses_failure_classification() {
+        let order: Order = serde_json::from_value(json!({
+            "client_order_id": "F1",
+            "status": "Failed",
+            "failure": {
+                "code": "ths_loading",
+                "message": "盘口加载中",
+                "retryable": true,
+                "retry_after_ms": 30000,
+                "detail": {"panel": "quote"}
+            }
+        }))
+        .unwrap();
+        let failure = order.failure.as_ref().unwrap();
+        assert_eq!(failure.code.as_deref(), Some("ths_loading"));
+        assert_eq!(failure.message.as_deref(), Some("盘口加载中"));
+        assert_eq!(failure.retryable, Some(true));
+        assert_eq!(failure.retry_after_ms, Some(30000));
+        assert_eq!(failure.detail["panel"], "quote");
+        // `failure` must be typed, not duplicated in the flatten catch-all.
+        assert!(order.extra.get("failure").is_none());
+
+        let old: Order = serde_json::from_value(json!({"client_order_id": "F2"})).unwrap();
+        assert_eq!(old.failure, None);
+    }
+
+    #[test]
+    fn order_parses_cancel_and_replace_lifecycle_fields() {
+        let order: Order = serde_json::from_value(json!({
+            "client_order_id": "L1",
+            "status": "Filled",
+            "cancel_requested_at_ms": 1787910698000_u64,
+            "cancel_status": "confirmed",
+            "cancel_message": "已撤",
+            "cancel_attempt_count": 2,
+            "replace_requested_at_ms": 1787910699000_u64,
+            "replace_status": "failed",
+            "replace_message": "改单失败",
+            "replace_attempt_count": 1,
+            "previous_price": 10.0,
+            "previous_quantity": 100.0
+        }))
+        .unwrap();
+        assert_eq!(order.cancel_requested_at_ms, Some(1787910698000));
+        assert_eq!(order.cancel_status.as_deref(), Some("confirmed"));
+        assert_eq!(order.cancel_message.as_deref(), Some("已撤"));
+        assert_eq!(order.cancel_attempt_count, Some(2));
+        assert_eq!(order.replace_requested_at_ms, Some(1787910699000));
+        assert_eq!(order.replace_status.as_deref(), Some("failed"));
+        assert_eq!(order.replace_message.as_deref(), Some("改单失败"));
+        assert_eq!(order.replace_attempt_count, Some(1));
+        assert_eq!(order.previous_price, Some(10.0));
+        assert_eq!(order.previous_quantity, Some(100.0));
+        assert_eq!(order.reason, None);
+        for key in [
+            "cancel_requested_at_ms",
+            "cancel_status",
+            "cancel_message",
+            "cancel_attempt_count",
+            "replace_requested_at_ms",
+            "replace_status",
+            "replace_message",
+            "replace_attempt_count",
+            "previous_price",
+            "previous_quantity",
+        ] {
+            assert!(order.extra.get(key).is_none(), "{key} must be typed");
+        }
+
+        // `CancelOrderResponse.reason` is typed on the same model.
+        let cancelled: Order = serde_json::from_value(json!({
+            "client_order_id": "L1",
+            "status": "Cancelled",
+            "reason": "manual"
+        }))
+        .unwrap();
+        assert_eq!(cancelled.reason.as_deref(), Some("manual"));
+        assert!(cancelled.extra.get("reason").is_none());
     }
 }
