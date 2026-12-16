@@ -55,6 +55,11 @@ tdd: false
 - 刷新 `Cargo.lock`：仅使 `[[package]] name = "broker_client"` 的 `version = "0.4.2"`；
   **不得**改变任何依赖版本或增删依赖（可用 `cargo update --offline -p broker_client` 或
   `cargo check --offline` 触发，然后检查 `git diff Cargo.lock` 只有本包版本行差异）。
+- 打包排除工作区工具文件（`Q-broker_client-M4-001` 选 A）：`Cargo.toml` `[package]` 增加
+  `exclude = [".claude/**", ".mcp.json", ".mpt-root", ".mpt-lane.json", "AGENTS.md"]`。
+  原因：lane worktree 中这些 mpt-workflow/Orca 工作区文件不在 git 树中、仅靠 `.git/info/exclude`
+  隐藏，`cargo package --list` 仍会列出；显式 `exclude` 保证任何工作区发布都不带入本机工具文件
+  （不含凭证，也不改依赖/编译）。`docs/agent-questions.md`、PLAN/TODO/evidence 等仓库文档仍照常打包。
 - 断言：`cargo metadata --locked --no-deps --format-version 1` 中本包 version = `0.4.2`；
   `cargo test --locked` 可用（`--locked` 不报 lock 过期）。
 - DoD：本地包版本 0.4.2，依赖图不变。
@@ -119,7 +124,7 @@ tdd: false
 - [x] `docs/agent-questions.md` 原文纳入提交（与 canonical 原文件逐字节一致），未改内容。
 - [x] `cargo test --locked`、`cargo test --locked --all-features` 全绿。
 - [x] `cargo clippy --all-targets --locked -- -D warnings` 全绿；`cargo fmt` 检查全绿（或按说明用 `-p broker_client`）。
-- [x] `cargo package --list` 不含凭证/样例密钥/`.mcp.json`/`.claude`；`cargo publish --dry-run` 通过（dry-run 中止上传）。
+- [x] `cargo package --list` 不含凭证/样例密钥/`.claude/**`/`.mcp.json`/`.mpt-root`/`.mpt-lane.json`/`AGENTS.md`；`cargo publish --dry-run` 通过（dry-run 中止上传）。
 - [x] 未改任何源码/公共契约/依赖；未 push、未 tag、未 publish、未建远端。
 - [x] 无越界文件（仅 §0.1 列出 4 个）；`scope_check(todo)=PASS`。
 
