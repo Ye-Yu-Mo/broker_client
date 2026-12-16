@@ -1,6 +1,6 @@
 # PLAN: broker_client — A/TW 客户端契约对齐
 
-> 版本：v0.4.x　日期：2026-12-11　作者：plan@broker_client
+> 版本：v0.4.x　日期：2026-12-16　作者：plan@broker_client
 > 程序阶段：P1　状态：active
 > 契约：`broker-http-v1` @ `stock_broker_a_server@v0.4.1`（pinned_sha 4abff1f；v0.4.2 未打 tag，pin 由 main/user 决定）
 > TW 事实基准：`stock_broker_tw_server@v0.1.10`
@@ -14,7 +14,8 @@
 
 - 不改行情/策略；不动 live；不部署。
 - 不改 server / 协议 / TW schema；`stock_broker_tw_server` 只做回归。
-- 不 bump `Cargo.toml` 版本、不打 tag、不改 `program.yaml` 契约 pin（由 main/user 决定）。
+- M1–M3 不 bump `Cargo.toml` 版本、不打 tag、不改 `program.yaml` 契约 pin；**M4 仅做 0.4.2 发布准备**
+  （版本号、CHANGELOG、打包/发布前检查）；commit/tag/push/`cargo publish` 仍由用户执行（agent 不做）。
 - M1/M2 不做全量 parity；**M3 专项做 A 客户端全量接入审计后的补缺**（见 `docs/a-client-coverage-audit.md`），
   仍不含 TW、不含 server 侧改动。
 - M7 provisional 前向埋点（`decision_ms`/`quote_*`/`submit_*`/`book_*` 等）与未写入
@@ -40,6 +41,7 @@
 | M1 | 适配 A / TW server 最新一轮更新（A 0.4.2 多账户归因） | `Order.account` 类型化；统一 `init_mock_account` 尊重 `account`；trait 按名读模拟账户；文档/测试 | 见 `TODO-M1.md` §3 | 0.4.1 基线 |
 | M2 | A 股字段契约对齐（B6）+ 多账户回归 | A 响应类型按 server 真实 JSON 名/语义映射（资金/持仓/订单/盈亏/状态）；parity 表；回归 M1 多账户 | 见 `TODO-M2.md` §5 | M1 已验收（f3e5c9e） |
 | M3 | A 客户端全量接入补齐 | 补 `/v1/health/live`、M12 health 分层诊断类型化、`Transaction` 字段对齐、订单 `failure`/生命周期字段类型化；契约测试 + README mock 示例 | 见 `TODO-M3.md` §5 | M2 已验收（f3e5c9e）；审计见 `docs/a-client-coverage-audit.md` |
+| M4 | 0.4.2 发布准备（版本 / CHANGELOG / 打包检查） | `Cargo.toml`/`Cargo.lock` 版本 **0.4.2**；`CHANGELOG` `[Unreleased]` → `[0.4.2] - 2026-12-16`；纳入未跟踪的 `docs/agent-questions.md`；`cargo test --locked`、clippy、fmt、`cargo package --list`、`cargo publish --dry-run` 全绿 | 见 `TODO-M4.md` §3 | M1/M2/M3 已验收/提交（a8b1a34）；解锁 `ft_slicing` M8 |
 
 ## 6. 里程碑详情
 
@@ -106,3 +108,28 @@
 - 证据要求：`evidence_run(M3)` 记录 TODO §4 的命令。
 - 风险 / 回滚：全部是新增类型/`Option` 字段/只读方法；回滚 = revert 本 M 提交，
   无运行时/live 影响。唯一行为差异是新增方法可发 `GET /v1/health/live`（只读、无 AX 触碰）。
+
+### M4 — 0.4.2 发布准备（版本 / CHANGELOG / 打包检查）
+
+- 背景：`ft_slicing` M8 依赖 crates.io 上的 `broker_client 0.4.2`；本地 HEAD `a8b1a34`
+  已含 M1（0.4.2 多账户归因）、M2（B6 字段契约）与 M3（health/live、M12 诊断、流水、failure）
+  的 Unreleased 改动，但 `Cargo.toml` 仍是 `0.4.1`、`CHANGELOG` 仍是 `[Unreleased]`、
+  无 `v0.4.2` tag（crates.io 最新 0.4.1）。
+- 目标：只做**发布准备**的本地改动与检查：
+  - `Cargo.toml` `version = "0.4.2"`，同步 `Cargo.lock` 中 `broker_client` 包版本（不动依赖图）；
+  - `CHANGELOG.md` `## [Unreleased]` → `## [0.4.2] - 2026-12-16`（条目内容保持不变，核对覆盖 M1/M2/M3）；
+  - 把 canonical 未跟踪的 `docs/agent-questions.md`（closed Q-broker_client-001/002 记录）原样纳入提交，
+    消除 canonical dirty、避免阻塞 `lane_merge`；
+  - 发布前检查：`cargo test --locked`（另跑 `--all-features` 回归）、
+    `cargo clippy --all-targets --locked -- -D warnings`、`cargo fmt --all -- --check`、
+    `cargo package --list`（确认不含凭证/样例密钥/.mcp.json/.claude）、`cargo publish --dry-run`。
+- 范围边界：只动 `Cargo.toml`、`Cargo.lock`、`CHANGELOG.md`、`docs/agent-questions.md`；
+  不改任何源码/公共 API/请求体/依赖；不新增测试依赖；不 push、不 tag、不 `cargo publish`、
+  不建远端、不改根 `program.yaml` 契约 pin。
+- 交付物：见 `TODO-M4.md` §1（T1–T4）。
+- 非目标：不在本 M 执行 commit/tag/push/`cargo publish`（由用户执行）；不改公共契约；
+  不改 `ft_slicing` 的 pin（属 `ft_slicing` M8）；不新增长期 pin 版本的 guard 测试
+  （本仓 M2/M3 惯例 `tdd: false`，发布前检查以 evidence_run 记录）。
+- 验收标准（可执行）：见 `TODO-M4.md` §3。
+- 证据要求：`evidence_run(M4)` 记录 `TODO-M4.md` §4 的命令。
+- 风险 / 回滚：仅包元数据与文档；回滚 = revert 本 M 提交。发布后语义版本为非破坏增量（0.4.1 → 0.4.2）。
