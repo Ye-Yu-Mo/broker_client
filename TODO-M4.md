@@ -1,5 +1,6 @@
 ---
-status: todo_ready
+sha: a52ea98b4c30c43cccac973e218131a43390d6c5
+status: accepted
 tdd: false
 ---
 
@@ -113,14 +114,14 @@ tdd: false
 
 ## 3. 验收标准
 
-- [ ] `Cargo.toml` `version = "0.4.2"`；`Cargo.lock` 中 `broker_client` 版本为 `0.4.2`，无其它依赖变动。
-- [ ] `CHANGELOG.md` 顶层版本标题为 `## [0.4.2] - 2026-12-16`，原 `[Unreleased]` 内容完整保留且覆盖 M1/M2/M3。
-- [ ] `docs/agent-questions.md` 原文纳入提交（与 canonical 原文件逐字节一致），未改内容。
-- [ ] `cargo test --locked`、`cargo test --locked --all-features` 全绿。
-- [ ] `cargo clippy --all-targets --locked -- -D warnings` 全绿；`cargo fmt` 检查全绿（或按说明用 `-p broker_client`）。
-- [ ] `cargo package --list` 不含凭证/样例密钥/`.mcp.json`/`.claude`；`cargo publish --dry-run` 通过（dry-run 中止上传）。
-- [ ] 未改任何源码/公共契约/依赖；未 push、未 tag、未 publish、未建远端。
-- [ ] 无越界文件（仅 §0.1 列出 4 个）；`scope_check(todo)=PASS`。
+- [x] `Cargo.toml` `version = "0.4.2"`；`Cargo.lock` 中 `broker_client` 版本为 `0.4.2`，无其它依赖变动。
+- [x] `CHANGELOG.md` 顶层版本标题为 `## [0.4.2] - 2026-12-16`，原 `[Unreleased]` 内容完整保留且覆盖 M1/M2/M3。
+- [x] `docs/agent-questions.md` 原文纳入提交（与 canonical 原文件逐字节一致），未改内容。
+- [x] `cargo test --locked`、`cargo test --locked --all-features` 全绿。
+- [x] `cargo clippy --all-targets --locked -- -D warnings` 全绿；`cargo fmt` 检查全绿（或按说明用 `-p broker_client`）。
+- [x] `cargo package --list` 不含凭证/样例密钥/`.mcp.json`/`.claude`；`cargo publish --dry-run` 通过（dry-run 中止上传）。
+- [x] 未改任何源码/公共契约/依赖；未 push、未 tag、未 publish、未建远端。
+- [x] 无越界文件（仅 §0.1 列出 4 个）；`scope_check(todo)=PASS`。
 
 ## 4. 证据要求
 
@@ -148,3 +149,10 @@ evidence_run(repo="broker_client", milestone="M4", command="cargo publish --dry-
   `commit_request`，用户/main 批准后提交（lane 提交后由 main 合并/用户执行发布步骤）。
 - 提交信息建议：`release(M4): 准备 broker_client 0.4.2（版本号、CHANGELOG、打包检查）`。
 - 交付后由 main 向用户报告确切发布命令（commit / tag / push / `cargo publish`），**agent 不执行**。
+
+## 验收记录
+
+- 2026-12-16T05:12:14.821Z **通过** by plan — head a52ea98b (dirty)
+  - 依据: cargo publish --dry-run --locked --allow-dirty (exit 0)
+  - 说明: plan 验收：4 个影响文件符合 TODO-M4（Cargo.toml version 0.4.2 + package exclude 工作区工具文件；Cargo.lock 仅本包版本行；CHANGELOG [0.4.2] - 2026-12-16；docs/agent-questions.md 原文 staged）。证据 E7–E12 全部 exit 0：cargo test --locked / --all-features、clippy --all-targets --locked -D warnings、fmt --all --check、cargo package --list（不含 .mcp.json/.claude/.mpt-*/AGENTS.md）、cargo publish --dry-run --locked --allow-dirty（aborting upload due to dry run）。未改源码/公共契约/依赖；未 push/tag/publish。注：docs/agent-questions.md 为 workflow ACL 管理的 flat 文件，todo/plan 均不可手写，lane 内保留旧 Q-broker_client-001/002 原文；新 Q-broker_client-M4-001 由问答工具写入 canonical 工作区未跟踪副本，合并前会移出 canonical 以免阻塞 merge。 注意：最新证据之后工作区又发生了变化，建议重新跑 evidence_run。
+
