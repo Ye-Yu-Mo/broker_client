@@ -46,7 +46,14 @@ A 股客户端额外支持：
 
 启用 `client-ft` 后，使用 `ClientConfig::ft_default().token(token)` 配置 Bearer token。
 客户端默认只读（`allow_writes=false`），允许模拟校验，拒绝实际提交与撤单。
-依赖的 `stock_broker_ft_server` M8 HTTP 服务端尚未上线。当前仅用本地 wiremock 验证。
+依赖的 `stock_broker_ft_server` M8/M13 HTTP 服务端已实现但**尚未部署**，`broker_client` 0.5.0 **尚未发布**；
+当前仅用本地 wiremock 验证，并可用 R12 本地 loopback 示例联调（需先起对端 `r12_loopback_server`，见
+[docs/r12-loopback.md](docs/r12-loopback.md)）：
+
+```bash
+cargo run --locked --no-default-features --features client-ft --example ft_loopback_check
+```
+
 参见 [FtClient API 与模拟校验示例](docs/ft-client-api.md)。
 
 ## 统一抽象 `BrokerClient`

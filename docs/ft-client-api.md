@@ -1,7 +1,8 @@
 # FtClient 非凸仿真盘 API
 
-M5 实现了 [v1 契约](ft-client-contract.md) 的客户端，当前只通过本地 wiremock 验证。
-`stock_broker_ft_server` M8 HTTP 服务端尚未完成实现和部署，联调与上线待 M8 部署和客户端 0.5.0 发布。
+M5 实现了 [v1 契约](ft-client-contract.md) 的客户端（`client-ft`）。
+`stock_broker_ft_server` M8/M13 HTTP 服务端已实现，但**尚未部署**；客户端 0.5.0 也**尚未发布**。
+M6/R12 提供了两端本地 loopback 联调示例（见下文「R12 本地 loopback 联调」）。
 此功能默认关闭。可用 `cargo test --locked --no-default-features --features client-ft` 在本地验证。
 
 ## 配置与模拟校验
@@ -25,8 +26,40 @@ async fn validate(token: String, account: &str, mut order: SubmitOrderRequest)
 
 默认 `allow_writes=false`。客户端会在发送 HTTP 前拒绝非模拟提交和撤单，返回
 `Error::InvalidRequest`。显式调用 `with_allow_writes(true)` 只能打开客户端开关。
-服务端独立检查权限，M8 仅支持只读及模拟校验，非模拟写入仍应拒绝。
+服务端独立检查权限，M8/M13 仅支持只读及模拟校验，非模拟写入仍应拒绝。
 模拟响应只代表校验结果，不能据此记作成交。
+
+## R12 本地 loopback 联调
+
+`examples/ft_loopback_check.rs` 对 `stock_broker_ft_server` 的本地合成示例
+`examples/r12_loopback_server.rs` 执行端到端校验（仅 `127.0.0.1`，无外网、无真实凭证）。
+运行协议、合成样本与完整断言清单见 [docs/r12-loopback.md](r12-loopback.md)。
+
+环境变量：
+
+- `R12_FT_BASE_URL`：本仓客户端示例的目标地址，缺省 `http://127.0.0.1:8789`。
+- `R12_FT_TOKEN`：Bearer token，缺省合成占位串 `synthetic-r12-token-001`（不是真实凭证，不打印）。
+
+```bash
+# 终端 A：对端 server harness（stock_broker_ft_server，127.0.0.1 随机端口）
+cd ../stock_broker_ft_server
+R12_FT_BIND_ADDR=127.0.0.1:0 R12_FT_TOKEN=synthetic-r12-token-001 \
+  cargo run --locked --example r12_loopback_server
+# 输出：R12_FT_URL=http://127.0.0.1:<port>
+
+# 终端 B：本仓客户端校验（使用上面打印的 URL）
+R12_FT_BASE_URL=http://127.0.0.1:<port> R12_FT_TOKEN=synthetic-r12-token-001 \
+  cargo run --locked --no-default-features --features client-ft --example ft_loopback_check
+```
+
+逐项输出 `PASS r12: <项>`；任一失败输出 `FAIL r12: <项>: <原因>` 并 exit 1，全过 exit 0。
+断言覆盖：`health` / `accounts` / `account_for` / `positions_for` / `list_orders` /
+`get_order` 只读字段；`dry_run=true` 默认提交的 200 响应字段；错 token / 无 token 的
+401 `auth_error` 映射；默认只读客户端写门（`Error::InvalidRequest`，零 HTTP）；
+`with_allow_writes(true)` 后 `dry_run=false` 提交与 `cancel_order` 的 403 `write_not_approved` 映射。
+
+> 注：`stock_broker_ft_server` M8/M13 服务端尚未部署，`broker_client` 0.5.0 尚未发布；
+> 本示例只用于本地 loopback 联调。
 
 ## 方法与路由
 
