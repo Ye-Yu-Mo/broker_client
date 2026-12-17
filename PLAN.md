@@ -1,6 +1,6 @@
 # PLAN: broker_client — A/TW 客户端契约对齐
 
-> 版本：v0.4.x　日期：2026-12-16　作者：plan@broker_client
+> 版本：v0.4.x → v0.5.0（规划中）　日期：2026-12-17　作者：plan@broker_client
 > 程序阶段：P1　状态：active
 > 契约：`broker-http-v1` @ `stock_broker_a_server@v0.4.1`（pinned_sha 4abff1f；v0.4.2 未打 tag，pin 由 main/user 决定）
 > TW 事实基准：`stock_broker_tw_server@v0.1.10`
@@ -42,6 +42,8 @@
 | M2 | A 股字段契约对齐（B6）+ 多账户回归 | A 响应类型按 server 真实 JSON 名/语义映射（资金/持仓/订单/盈亏/状态）；parity 表；回归 M1 多账户 | 见 `TODO-M2.md` §5 | M1 已验收（f3e5c9e） |
 | M3 | A 客户端全量接入补齐 | 补 `/v1/health/live`、M12 health 分层诊断类型化、`Transaction` 字段对齐、订单 `failure`/生命周期字段类型化；契约测试 + README mock 示例 | 见 `TODO-M3.md` §5 | M2 已验收（f3e5c9e）；审计见 `docs/a-client-coverage-audit.md` |
 | M4 | 0.4.2 发布准备（版本 / CHANGELOG / 打包检查） | `Cargo.toml`/`Cargo.lock` 版本 **0.4.2**；`CHANGELOG` `[Unreleased]` → `[0.4.2] - 2026-12-16`；纳入未跟踪的 `docs/agent-questions.md`；`cargo test --locked`、clippy、fmt、`cargo package --list`、`cargo publish --dry-run` 全绿 | 见 `TODO-M4.md` §3 | M1/M2/M3 已验收/提交（a8b1a34）；解锁 `ft_slicing` M8 |
+| M5 | `FtClient` 最小骨架（`client-ft`：非凸仿真盘 loopback HTTP 8789） | `client-ft` feature（默认关闭）；`ClientConfig::ft_default()`；`FtClient` 实现 `BrokerClient` trait；typed 模型 + health/accounts/positions/orders/order/submit_order(dry-run+写门)/cancel_order；wiremock 测试；契约/README 文档；默认只读 `allow_writes=false` | 见 `TODO-M5.md` §3 | Q-stock_broker_ft_server-006=A（main 2026-12-17）；**依赖 stock_broker_ft_server M8 HTTP 服务端（未实现，M5 不联调真服务）** |
+| M6 | `FtClient` 补全 + 0.5.0 发布准备（规划，待 M5 验收后细拆） | 全量端点/trades/错误映射/幂等回放语义/README 示例；`Cargo.toml`/`CHANGELOG` 0.5.0、打包检查 | 待定 | M5 已验收；stock_broker_ft_server M8 端点定稿 |
 
 ## 6. 里程碑详情
 
@@ -133,3 +135,45 @@
 - 验收标准（可执行）：见 `TODO-M4.md` §3。
 - 证据要求：`evidence_run(M4)` 记录 `TODO-M4.md` §4 的命令。
 - 风险 / 回滚：仅包元数据与文档；回滚 = revert 本 M 提交。发布后语义版本为非破坏增量（0.4.1 → 0.4.2）。
+
+### M5 — `FtClient` 最小骨架（`client-ft`：非凸仿真盘 loopback HTTP 8789）
+
+- 背景：用户硬规则（2026-12-17）：**所有下单都必须走 `broker_client` crate，不得直接请求 broker server**
+  （非凸算法拆单、自研拆单、同花顺统一；CLAUDE.md §8 上下游先封装客户端）。`broker_client` 0.4.2
+  目前只有 `AClient`（`stock_broker_a_server`/同花顺）与 `TwClient`（台股），没有非凸仿真盘客户端。
+  `stock_broker_ft_server` 现只有 stdio `TradingEnvelope`/CLI；Q-stock_broker_ft_server-006 已定
+  **A：本机 loopback HTTP `127.0.0.1:8789` + Bearer token**，本仓新增 `FtClient`（feature `client-ft`）。
+- 依赖（显式注明）：`stock_broker_ft_server` 的 **M8 HTTP 服务端（`serve --http` + `/v1/...`）尚未实现/部署**；
+  本 M 只按契约写客户端模型 + wiremock 测试，**不联调真实 server、不部署、不连非凸**。端点契约见
+  `docs/ft-client-contract.md`（本仓事实源），与 `stock_broker_ft_server/docs/m8-draft.md` 对齐。
+- 目标（最小骨架，可在 45–60 分钟内交付）：
+  - `Cargo.toml`：`[features]` 新增 `client-ft = []`（**不加入 default**；default 仍 `client-a,client-tw`）；
+    **不新增依赖、不 bump 版本**（0.5.0 发布准备留到 M6）。
+  - `ClientConfig::ft_default()` → `http://127.0.0.1:8789`（`AuthMethod::Bearer` 默认）。
+  - `FtClient`（`src/client/ft/`）：`new(ClientConfig)` 默认 `allow_writes=false`；builder
+    `allow_writes(bool)` / `default_account(impl Into<String>)`；实现统一 `BrokerClient` trait；
+    固有 typed 方法 `health`/`accounts`/`account_for`/`positions_for`/`list_orders`/`get_order`/
+    `submit_order`/`cancel_order`。
+  - 写门：客户端默认只读；`submit_order` 在 `dry_run=false` 且 `allow_writes=false` 时直接
+    `Error::InvalidRequest`（**零 HTTP 请求**）；`dry_run=true` 允许调用（只读校验路径）；
+    `cancel_order` 必须 `allow_writes=true`。server 侧 WriteGate 仍是最终裁决。
+  - typed 模型（`src/client/ft/types.rs`）：`FtHealth`、`FtAccountsResponse`/`FtAccountSummary`、
+    `AccountSnapshot`/`PositionSnapshot`、`OrderUpdate`、`QueryOrderResponse`、`SubmitOrderRequest`、
+    `SubmitResult`、`SubmitOrderResponse`、`CancelOrderRequest`/`CancelOrderResponse`、`FtSymbol`、
+    `Fees`、`FtErrorBody`；金额/数量 `*_e8: i64`，禁止浮点。
+  - 端点（见 `docs/ft-client-contract.md`）：`GET /v1/health`、`GET /v1/accounts`、
+    `GET /v1/account?account=`、`GET /v1/positions?account=`、`GET /v1/orders?account=&start_date=&end_date=`、
+    `GET /v1/orders/{client_order_id}?account=`、`POST /v1/orders`、`POST /v1/orders/{id}/cancel`。
+  - 测试：`tests/ft_client.rs` wiremock 覆盖只读端点、Bearer 头、写门（未开启零请求）、dry-run、
+    错误体映射、`Box<dyn BrokerClient>` 兼容；`cargo test --locked` 与 `--all-features` 全绿。
+  - 文档：`docs/ft-client-api.md`（契约摘要 + 示例 + 明确「依赖 stock_broker_ft_server M8 服务端，尚未上线」）；
+    `README.md` 增加 `client-ft` feature 表行、`FtClient` 支持表行与 M8 依赖注记。
+- 范围边界：只动 TODO-M5 §0.1 列出的文件；不改 A/TW 客户端任何行为/请求体；不改 `trading_protocol`；
+  不改 server/他仓；不新增依赖；不 bump 版本/不 tag/不 push/不发布/不部署；不做 WS/stream、不做 `trades`
+  端点（M6 补）。
+- 交付物：见 `TODO-M5.md` §1（T1–T7）。
+- 非目标：0.5.0 发版准备、`/v1/trades`、`/v1/status`、`/v1/stream`、真实 server 联调、非凸
+  `t0-h5` 策略直连客户端（归 `ft_slicing` 自身或另立，见 `docs/ft-client-contract.md` §6 备注）。
+- 验收标准（可执行）：见 `TODO-M5.md` §3。
+- 证据要求：`evidence_run(M5)` 记录 `TODO-M5.md` §4 的命令。
+- 风险 / 回滚：新增可选 feature 与独立模块，默认构建/现有 A/TW 客户端零行为变化；回滚 = revert 本 M 提交。
