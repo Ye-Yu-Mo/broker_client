@@ -1,8 +1,9 @@
 # FtClient ↔ stock_broker_ft_server 端点契约（v1，草案定稿 2026-12-17）
 
 > 状态：**本仓事实源（FT HTTP JSON v1）**，与 `stock_broker_ft_server/docs/m8-draft.md`（Q-stock_broker_ft_server-006=A）
-> 对齐。`stock_broker_ft_server` 的 **M8 HTTP 服务端（`serve --http`，`127.0.0.1:8789`）尚未实现/部署**；
-> 本仓 `FtClient`（feature `client-ft`）先按本契约落 typed 模型 + wiremock 测试，不联调真实服务。
+> 对齐。`stock_broker_ft_server` 的 **M8/M13 HTTP 服务端（`127.0.0.1:8789`，仅 loopback）已实现/提交
+> 但未部署**；本仓 `FtClient`（feature `client-ft`）按本契约落 typed 模型 + wiremock 测试，并在
+> M6/R12 用两端本地 loopback 示例联调（见 `docs/r12-loopback.md`，不部署、不连真实非凸）。
 >
 > 依据：用户硬规则（2026-12-17）「所有下单必须走 `broker_client` crate，不得直接请求 broker server」；
 > `trading_protocol` v1 不变，HTTP JSON 是 `FtClient` ↔ server 传输层，语义与 M6 `wire::convert` 一致。
@@ -250,8 +251,8 @@
   `crate::types::{Health, Account, Position, OrderStatus}`；FT 专有字段（`attempt`、`parent_id`/`child_id`、
   `dry_run`、`allow_writes` 等）用 `FtClient` 固有 typed 方法访问，**不扩展**统一 `types::OrderRequest`
   （见 `src/types.rs` 的 design-debt 注释）。
-- 版本：M5 不 bump（仍 0.4.2）；M6 统一做准备 `0.5.0`（`Cargo.toml`/`Cargo.lock`/`CHANGELOG`），
+- 版本：M5 不 bump（仍 0.4.2）；M7 统一做准备 `0.5.0`（`Cargo.toml`/`Cargo.lock`/`CHANGELOG`），
   server M8 依赖 pin 到 `broker_client 0.5.0`；tag/push/`cargo publish` 由用户执行。
-- 不做 `/v1/stream`（WS）、`/v1/trades`、`/v1/status`、`/v1/export` 首版（M6 视需要补 `trades`）。
+- 不做 `/v1/stream`（WS）、`/v1/trades`、`/v1/status`、`/v1/export` 首版（M7 视需要补 `trades`）。
 - 非凸 `t0-h5` 策略单/H5 只读直连（`ft_slicing/src/client`）是否收敛到本 crate：首版不在
   `FtClient` 范围（`FtClient` 只封装 `stock_broker_ft_server` 普通订单/账户/持仓/查询），另行评估。

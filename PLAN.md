@@ -43,7 +43,8 @@
 | M3 | A 客户端全量接入补齐 | 补 `/v1/health/live`、M12 health 分层诊断类型化、`Transaction` 字段对齐、订单 `failure`/生命周期字段类型化；契约测试 + README mock 示例 | 见 `TODO-M3.md` §5 | M2 已验收（f3e5c9e）；审计见 `docs/a-client-coverage-audit.md` |
 | M4 | 0.4.2 发布准备（版本 / CHANGELOG / 打包检查） | `Cargo.toml`/`Cargo.lock` 版本 **0.4.2**；`CHANGELOG` `[Unreleased]` → `[0.4.2] - 2026-12-16`；纳入未跟踪的 `docs/agent-questions.md`；`cargo test --locked`、clippy、fmt、`cargo package --list`、`cargo publish --dry-run` 全绿 | 见 `TODO-M4.md` §3 | M1/M2/M3 已验收/提交（a8b1a34）；解锁 `ft_slicing` M8 |
 | M5 | `FtClient` 最小骨架（`client-ft`：非凸仿真盘 loopback HTTP 8789） | `client-ft` feature（默认关闭）；`ClientConfig::ft_default()`；`FtClient` 实现 `BrokerClient` trait；typed 模型 + health/accounts/positions/orders/order/submit_order(dry-run+写门)/cancel_order；wiremock 测试；契约/README 文档；默认只读 `allow_writes=false` | 见 `TODO-M5.md` §3 | Q-stock_broker_ft_server-006=A（main 2026-12-17）；**依赖 stock_broker_ft_server M8 HTTP 服务端（未实现，M5 不联调真服务）** |
-| M6 | `FtClient` 补全 + 0.5.0 发布准备（规划，待 M5 验收后细拆） | 全量端点/trades/错误映射/幂等回放语义/README 示例；`Cargo.toml`/`CHANGELOG` 0.5.0、打包检查 | 待定 | M5 已验收；stock_broker_ft_server M8 端点定稿 |
+| M6 | R12 跨服务 loopback 联调（`FtClient` ↔ `stock_broker_ft_server` M8/M13 HTTP 服务端） | 新增 `examples/ft_loopback_check.rs`（feature `client-ft`），对 `stock_broker_ft_server` 的 `examples/r12_loopback_server.rs` 本地 loopback 校验 health/accounts/account/positions/list_orders/get_order、dry_run 提交（result=SUBMIT_OUTCOME_UNSPECIFIED/dry_run/dry_run/0/0/CURRENCY_CNY）、401 `auth_error`、403 `write_not_approved` 映射与默认只读写门；合成样本 sim-alpha / C-R12-001 / 515220.XSHG BUY 100@1.204 / cash 5000 CNY；文档 + 本地联调证据 | 见 `TODO-M6.md` §3 | M5 已提交（2d8943e）；`stock_broker_ft_server` M8/M13 已提交（未部署）；main 2026-12-17 R12 任务；无新依赖/不联网/无真实凭证 |
+| M7 | `FtClient` 补全 + 0.5.0 发布准备（规划，待 M6 验收后细拆） | 全量端点/trades/route_key/错误映射/幂等回放语义/README 示例；`Cargo.toml`/`CHANGELOG` 0.5.0、打包检查 | 待定 | M6 已验收；stock_broker_ft_server M8 端点定稿 |
 
 ## 6. 里程碑详情
 
@@ -148,7 +149,7 @@
   `docs/ft-client-contract.md`（本仓事实源），与 `stock_broker_ft_server/docs/m8-draft.md` 对齐。
 - 目标（最小骨架，可在 45–60 分钟内交付）：
   - `Cargo.toml`：`[features]` 新增 `client-ft = []`（**不加入 default**；default 仍 `client-a,client-tw`）；
-    **不新增依赖、不 bump 版本**（0.5.0 发布准备留到 M6）。
+    **不新增依赖、不 bump 版本**（0.5.0 发布准备留到 M7）。
   - `ClientConfig::ft_default()` → `http://127.0.0.1:8789`（`AuthMethod::Bearer` 默认）。
   - `FtClient`（`src/client/ft/`）：`new(ClientConfig)` 默认 `allow_writes=false`；builder
     `allow_writes(bool)` / `default_account(impl Into<String>)`；实现统一 `BrokerClient` trait；
@@ -170,10 +171,57 @@
     `README.md` 增加 `client-ft` feature 表行、`FtClient` 支持表行与 M8 依赖注记。
 - 范围边界：只动 TODO-M5 §0.1 列出的文件；不改 A/TW 客户端任何行为/请求体；不改 `trading_protocol`；
   不改 server/他仓；不新增依赖；不 bump 版本/不 tag/不 push/不发布/不部署；不做 WS/stream、不做 `trades`
-  端点（M6 补）。
+  端点（M7 补）。
 - 交付物：见 `TODO-M5.md` §1（T1–T7）。
 - 非目标：0.5.0 发版准备、`/v1/trades`、`/v1/status`、`/v1/stream`、真实 server 联调、非凸
   `t0-h5` 策略直连客户端（归 `ft_slicing` 自身或另立，见 `docs/ft-client-contract.md` §6 备注）。
 - 验收标准（可执行）：见 `TODO-M5.md` §3。
 - 证据要求：`evidence_run(M5)` 记录 `TODO-M5.md` §4 的命令。
 - 风险 / 回滚：新增可选 feature 与独立模块，默认构建/现有 A/TW 客户端零行为变化；回滚 = revert 本 M 提交。
+
+### M6 — R12 跨服务 loopback 联调（`FtClient` ↔ `stock_broker_ft_server` M8/M13 HTTP 服务端）
+
+- 背景：`stock_broker_ft_server` 的 M8 loopback HTTP 服务端（`127.0.0.1:8789` + Bearer，M13 已接入
+  `route_key` 限额/幂等隔离）已提交（`06c259f` / merge `2e12629`，未部署）；`broker_client` M5 已提交
+  `FtClient`（`client-ft`，仅 wiremock）。main 2026-12-17 派 R12：两仓各出一个**本地 loopback 示例**做
+  真实 HTTP 联调，不部署、不联网、不用真实凭证（`msg-20261217-848848-bdft` / `msg-20261217-208285-8c9k`）。
+- 对齐口径（与 plan@stock_broker_ft_server 经 main 对齐）：
+  - 对端 `stock_broker_ft_server/examples/r12_loopback_server.rs`：`HttpServer::bind` + 合成
+    `HttpDataProvider`/`accounts.toml`/`ft_broker.toml`（127.0.0.1、Bearer env token、`[http] enabled=true`），
+    仅内存合成数据；样本：账户 `sim-alpha`、订单 `C-R12-001`（`515220.XSHG` → `MARKET_CN_SSE`/`515220`，
+    `ORDER_SIDE_BUY`，100 股 @ 1.204 → `quantity_e8=10000000000`、`price_e8=120400000`，
+    `ORDER_STATUS_SUBMITTED`，`BROKER_FT_SIM`，`filled_quantity_e8=0`）、`cash_e8=500000000000`（5000 CNY）、
+    `CURRENCY_CNY`、`ACCOUNT_SOURCE_BROKER_MOCK`。
+  - 本仓 `examples/ft_loopback_check.rs`：`FtClient::new(ClientConfig::new(base_url).token(token))`，
+    env `R12_FT_BASE_URL` / `R12_FT_TOKEN`（缺省 `http://127.0.0.1:8789` / 合成测试串），逐项断言：
+    1. 只读：`health`（ok / service / simulation_only=true / read_only=true / trading_mode=dry_run / halted=false）、
+       `accounts`（含 `sim-alpha`）、`account_for("sim-alpha")`（cash/equity/source/currency/as_of_date/positions）、
+       `positions_for("sim-alpha")`（与 account 快照一致）、`list_orders`（含 `C-R12-001`）、
+       `get_order("sim-alpha","C-R12-001")`（同 id/status/currency/e8 字段）;
+    2. `dry_run=true` 提交（`SubmitOrderRequest::limit_dry_run`，默认 true）→ 200 `SubmitOrderResponse`：
+       `replayed=false`，`result.outcome=SUBMIT_OUTCOME_UNSPECIFIED`、`status=dry_run`、`reason=dry_run`、
+       `code=0`、`http_status=0`、`currency=CURRENCY_CNY`、`retryable=false`；
+    3. 错误 token / 无 token → `Error::Api { code: "auth_error", status: Some(401), .. }`；
+    4. 默认只读客户端：`dry_run=false` 提交与 `cancel_order` → `Error::InvalidRequest`（客户端写门，零 HTTP）；
+       `with_allow_writes(true)` 后：`dry_run=false` 提交 → `Error::Api { code: "write_not_approved", status: Some(403) }`，
+       `cancel_order` → 同 403 `write_not_approved`（server write gate 最终裁决）；
+    5. `route_key → 422` 为可选：`FtClient` 本轮无 route_key 参数面，明确留给 M7（不在本 M 扩 API）。
+  - 执行方式：本地分别 `cargo build --example ...` / `cargo run --example ...`，两端 127.0.0.1 临时端口，
+    token 为合成测试串（env 传入，不落盘），无外网、无真实凭证；对端示例自动退出/受控结束，不涉及 kill/部署。
+- 目标：
+  - `Cargo.toml` 新增 `[[example]] name = "ft_loopback_check"` + `required-features = ["client-ft"]`
+    （不新增依赖、不改版本/默认 feature）；
+  - `examples/ft_loopback_check.rs` 实现上述全部断言（全过 exit 0；任一失败打印 `FAIL ...` 并 exit 1；
+    所有请求走 `FtClient`，不直接拼 HTTP）；支持 `R12_FT_BASE_URL`/`R12_FT_TOKEN` env；
+  - `docs/r12-loopback.md`（plan 预写契约/运行协议）+ `docs/ft-client-api.md` / `README.md` 增加 R12 本地联调说明
+    （含明确「仍未部署/0.5.0 未发布」注记）；
+  - 本地真实 loopback 跑通并 `evidence_run` 记录证据（含对端示例启动）。
+- 范围边界：只动 TODO-M6 §0.1 列出的文件；不改 `src/**` 公共 API/现有测试（`tests/ft_client.rs` 不动）；
+  不改他仓（只运行 `stock_broker_ft_server` 的示例二进制，不改其源码）；不新增依赖；不联网/不用真实凭证；
+  不 bump 版本/不 tag/不 push/不 publish/不部署。
+- 交付物：见 `TODO-M6.md` §1（T1–T5）。
+- 非目标：`FtClient` 补全（route_key/trades/幂等回放/0.5.0 发布）归 M7；生产部署、真实非凸网络、
+  真实凭证、WS/stream。
+- 验收标准（可执行）：见 `TODO-M6.md` §3。
+- 证据要求：`evidence_run(M6)` 记录 `TODO-M6.md` §4 的命令（含 loopback 联调）。
+- 风险 / 回滚：仅新增示例/文档；默认构建与现有 A/TW/FT 行为零变化；回滚 = revert 本 M 提交。
