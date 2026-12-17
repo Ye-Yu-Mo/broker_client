@@ -15,6 +15,10 @@
 - **鉴权**：每个请求 `Authorization: Bearer <token>`。token 由调用方从 600 文件/env 读入
   `ClientConfig.token`；`FtClient` 不持有任何非凸 Cookie/JWT/密码。
 - **Content-Type**：`application/json`；响应亦为 JSON。
+- **路径参数编码**：`{client_order_id}` 等 path 段可能被客户端按 RFC 3986 严格 percent-encode
+  （例如 `C-R12-001` 可发为 `C%2DR12%2D001`）；server 必须先按 `/` 拆分路由、再对 path 段做**单次**
+  percent-decode（非法 `%` → 400 `validation_error`；`+` 不转空格；解码出 `/` 不改变路由）。
+  `stock_broker_ft_server` 自 M15（`8af0b81` / merge `e228c95`）起满足；R12 联调记录见 `docs/r12-loopback.md`。
 - **重试**：`HttpClient` 现有策略——GET 可安全重试（`ClientConfig.retry`），POST/DELETE **不自动重试**。
 - **写门（双层）**：
   1. 客户端：`FtClient` 默认 `allow_writes=false`。`submit_order` 当 `dry_run=false` 且

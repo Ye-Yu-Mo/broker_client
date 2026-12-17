@@ -43,7 +43,7 @@
 | M3 | A 客户端全量接入补齐 | 补 `/v1/health/live`、M12 health 分层诊断类型化、`Transaction` 字段对齐、订单 `failure`/生命周期字段类型化；契约测试 + README mock 示例 | 见 `TODO-M3.md` §5 | M2 已验收（f3e5c9e）；审计见 `docs/a-client-coverage-audit.md` |
 | M4 | 0.4.2 发布准备（版本 / CHANGELOG / 打包检查） | `Cargo.toml`/`Cargo.lock` 版本 **0.4.2**；`CHANGELOG` `[Unreleased]` → `[0.4.2] - 2026-12-16`；纳入未跟踪的 `docs/agent-questions.md`；`cargo test --locked`、clippy、fmt、`cargo package --list`、`cargo publish --dry-run` 全绿 | 见 `TODO-M4.md` §3 | M1/M2/M3 已验收/提交（a8b1a34）；解锁 `ft_slicing` M8 |
 | M5 | `FtClient` 最小骨架（`client-ft`：非凸仿真盘 loopback HTTP 8789） | `client-ft` feature（默认关闭）；`ClientConfig::ft_default()`；`FtClient` 实现 `BrokerClient` trait；typed 模型 + health/accounts/positions/orders/order/submit_order(dry-run+写门)/cancel_order；wiremock 测试；契约/README 文档；默认只读 `allow_writes=false` | 见 `TODO-M5.md` §3 | Q-stock_broker_ft_server-006=A（main 2026-12-17）；**依赖 stock_broker_ft_server M8 HTTP 服务端（未实现，M5 不联调真服务）** |
-| M6 | R12 跨服务 loopback 联调（`FtClient` ↔ `stock_broker_ft_server` M8/M13 HTTP 服务端） | 新增 `examples/ft_loopback_check.rs`（feature `client-ft`），对 `stock_broker_ft_server` 的 `examples/r12_loopback_server.rs` 本地 loopback 校验 health/accounts/account/positions/list_orders/get_order、dry_run 提交（result=SUBMIT_OUTCOME_UNSPECIFIED/dry_run/dry_run/0/0/CURRENCY_CNY）、401 `auth_error`、403 `write_not_approved` 映射与默认只读写门；合成样本 sim-alpha / C-R12-001 / 515220.XSHG BUY 100@1.204 / cash 5000 CNY；文档 + 本地联调证据 | 见 `TODO-M6.md` §3 | M5 已提交（2d8943e）；`stock_broker_ft_server` M8/M13 已提交（未部署）；main 2026-12-17 R12 任务；无新依赖/不联网/无真实凭证 |
+| M6 | R12 跨服务 loopback 联调（`FtClient` ↔ `stock_broker_ft_server` M8/M13 HTTP 服务端） | 新增 `examples/ft_loopback_check.rs`（feature `client-ft`），对 `stock_broker_ft_server` 的 `examples/r12_loopback_server.rs` 本地 loopback 校验 health/accounts/account/positions/list_orders/get_order、dry_run 提交（result=SUBMIT_OUTCOME_UNSPECIFIED/dry_run/dry_run/0/0/CURRENCY_CNY）、401 `auth_error`、403 `write_not_approved` 映射与默认只读写门；合成样本 sim-alpha / C-R12-001 / 515220.XSHG BUY 100@1.204 / cash 5000 CNY；文档 + 本地联调证据 | 见 `TODO-M6.md` §3；**已验收/已提交**（feature `404ccfe`；merge `8d4ff98`；E8 E2E 16/16 PASS；E9–E14 全绿） | M5 已提交（2d8943e）；`stock_broker_ft_server` M8/M13/M14/M15 已提交（未部署）；main 2026-12-17 R12 任务；无新依赖/不联网/无真实凭证 |
 | M7 | `FtClient` 补全 + 0.5.0 发布准备（规划，待 M6 验收后细拆） | 全量端点/trades/route_key/错误映射/幂等回放语义/README 示例；`Cargo.toml`/`CHANGELOG` 0.5.0、打包检查 | 待定 | M6 已验收；stock_broker_ft_server M8 端点定稿 |
 
 ## 6. 里程碑详情
@@ -225,3 +225,15 @@
 - 验收标准（可执行）：见 `TODO-M6.md` §3。
 - 证据要求：`evidence_run(M6)` 记录 `TODO-M6.md` §4 的命令（含 loopback 联调）。
 - 风险 / 回滚：仅新增示例/文档；默认构建与现有 A/TW/FT 行为零变化；回滚 = revert 本 M 提交。
+- **结果回填（2026-12-17）**：已验收/已提交（feature `404ccfe`；merge `8d4ff98`；lane `broker_client-M6-ce5e1b` released）。
+  - 改动文件：`Cargo.toml`（`[[example]] ft_loopback_check` + `required-features=["client-ft"]`）、
+    `examples/ft_loopback_check.rs`、`docs/ft-client-api.md`、`README.md`（+ `TODO-M6.md`、`docs/evidence/M6.jsonl`）。
+  - 证据：E8 canonical E2E exit 0，16 项全 PASS（对端 `stock_broker_ft_server` M14+M15，HEAD `e228c95`/`22e8e63`：
+    readonly_client_default/health/accounts/account_for/positions_for/list_orders/get_order/submit_dry_run/
+    auth_wrong_token/auth_missing_token/readonly_gate_submit/readonly_gate_cancel/writer_client/
+    writer_gate_submit/writer_gate_cancel/summary）；E9–E14 静态全绿（`cargo test --locked`、`--all-features`、
+    `--no-default-features --features client-ft`、clippy `-D warnings`、fmt `--check`、build example）。
+  - 预检发现并修复的跨服务问题：`broker_client` `encode_path_segment` 严格编码 `C-R12-001 → C%2DR12%2D001`，
+    对端 M8 未解码 path segment → `get_order` 404（E7 历史失败）。经 main 裁决（`msg-20261217-996082-824t`）
+    **客户端编码保持不变**（既有 tw/unified 测试断言 `%2D` 为既定行为）；对端立 M15 hotfix 做
+    path/query percent-decode（`8af0b81` / merge `e228c95`）后 E8 全 PASS。`route_key → 422` 仍留 M7。

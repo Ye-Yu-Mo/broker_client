@@ -107,3 +107,22 @@ R12_FT_BASE_URL=http://127.0.0.1:<port> R12_FT_TOKEN=synthetic-r12-token-001 \
 
 - 不部署、不启动生产 `ft-broker serve --http`、不接真实非凸网络/凭证/资金。
 - `FtClient` 补全（route_key、trades、幂等回放、0.5.0 发布）归 M7。
+
+## 7. 执行结果（2026-12-17）
+
+- **结论：R12 本地 loopback 联调通过**（全部 16 项断言 PASS，仅 `127.0.0.1` 临时端口，合成 token，无外网/真实凭证）。
+- 版本/提交：
+  - `broker_client`：docs `014bbac4`，feature `404ccfe`，merge `8d4ff98`（M6，lane `broker_client-M6-ce5e1b`）。
+  - `stock_broker_ft_server`：M14 harness `e7e70e4` / merge `e71ba9c`；M15 percent-decode `8af0b81` / merge `e228c95`
+    （canonical HEAD `22e8e63`，主线 442 tests）。
+- 证据（`broker_client/docs/evidence/M6.jsonl`）：E8 canonical E2E exit 0（16 项：
+  readonly_client_default / health / accounts / account_for / positions_for / list_orders / get_order /
+  submit_dry_run / auth_wrong_token / auth_missing_token / readonly_gate_submit / readonly_gate_cancel /
+  writer_client / writer_gate_submit / writer_gate_cancel / summary）；E9–E14 静态全绿
+  （`cargo test --locked`、`--all-features`、`--no-default-features --features client-ft`、clippy `-D warnings`、
+  fmt `--check`、`cargo build ... --example ft_loopback_check`）。E7 为预检历史失败记录。
+- 预检发现的问题与处理：`FtClient` 的 `encode_path_segment` 严格执行百分号编码，`C-R12-001` 发为
+  `C%2DR12%2D001`；对端 M8 最初直接按原始 path 段查询 → `get_order` 404 `not_found`。经 main 裁决
+  （`msg-20261217-996082-824t`）**不改客户端编码**（既有 tw/unified 测试已固定 `%2D`/`%2E`/`%5F` 行为），
+  对端在 M15 增加 path/query 单次 percent-decode（先拆 `/` 再逐段解码、非法 `%` → 400、`+` 不转空格），
+  M15 合入后 E8 全 PASS。后续计划在 M7 补 `route_key` 参数面与 `route_key → 422` 验证。
