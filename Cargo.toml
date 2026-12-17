@@ -33,6 +33,11 @@ name = "unified_flow"
 path = "examples/unified_flow.rs"
 required-features = ["client-a", "client-tw"]
 
+[[example]]
+name = "ft_loopback_check"
+path = "examples/ft_loopback_check.rs"
+required-features = ["client-ft"]
+
 [dependencies]
 tokio = { version = "1", features = ["time", "rt", "sync"] }
 reqwest = { version = "0.12", features = ["json"] }

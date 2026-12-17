@@ -1,5 +1,6 @@
 ---
-status: todo_ready
+sha: 014bbac4209e3c9ea67162cda7b4f97bd4f556d3
+status: accepted
 tdd: false
 ---
 
@@ -160,14 +161,14 @@ tdd: false
 
 ## 3. 验收标准
 
-- [ ] `Cargo.toml` 含 `[[example]] ft_loopback_check` + `required-features = ["client-ft"]`；无新依赖、默认 features/版本不变、`Cargo.lock` 未改。
-- [ ] `examples/ft_loopback_check.rs` 使用 `FtClient` + `ClientConfig::new(base_url).token(token)`，读取 `R12_FT_BASE_URL`/`R12_FT_TOKEN`，覆盖 T2 全部 10 类断言；全过 exit 0、失败 exit 1；HTTP 全部经 `FtClient`。
-- [ ] dry-run 提交默认 `dry_run=true`，断言 200 响应 `outcome=SUBMIT_OUTCOME_UNSPECIFIED`/`status=dry_run`/`reason=dry_run`/`code=0`/`http_status=0`/`currency=CURRENCY_CNY`/`replayed=false`。
-- [ ] 错 token / 无 token → `Error::Api { code: "auth_error", status: Some(401), .. }`；默认只读写门零 HTTP；`with_allow_writes(true)` 后 `dry_run=false` 提交与 `cancel_order` → 403 `write_not_approved` 映射。
-- [ ] 本地真实 loopback E2E（对端 `r12_loopback_server`）exit 0 并记录 `evidence_run` 证据。
-- [ ] `cargo test --locked`、`--all-features`、`--no-default-features --features client-ft`、clippy（all-targets all-features `-D warnings`）、fmt `--check` 全绿。
-- [ ] `docs/ft-client-api.md` 与 `README.md` 含 R12 联调说明并保留「未部署 / 0.5.0 未发布」注记。
-- [ ] 未改 `src/**`、`tests/**`、`docs/ft-client-contract.md`、`docs/r12-loopback.md`、他仓源码/配置、伞仓；未联网/真实凭证/push/部署；仅 §0.1 范围内文件（todo 实际改动 4 个）。
+- [x] `Cargo.toml` 含 `[[example]] ft_loopback_check` + `required-features = ["client-ft"]`；无新依赖、默认 features/版本不变、`Cargo.lock` 未改。
+- [x] `examples/ft_loopback_check.rs` 使用 `FtClient` + `ClientConfig::new(base_url).token(token)`，读取 `R12_FT_BASE_URL`/`R12_FT_TOKEN`，覆盖 T2 全部 10 类断言；全过 exit 0、失败 exit 1；HTTP 全部经 `FtClient`。
+- [x] dry-run 提交默认 `dry_run=true`，断言 200 响应 `outcome=SUBMIT_OUTCOME_UNSPECIFIED`/`status=dry_run`/`reason=dry_run`/`code=0`/`http_status=0`/`currency=CURRENCY_CNY`/`replayed=false`。
+- [x] 错 token / 无 token → `Error::Api { code: "auth_error", status: Some(401), .. }`；默认只读写门零 HTTP；`with_allow_writes(true)` 后 `dry_run=false` 提交与 `cancel_order` → 403 `write_not_approved` 映射。
+- [x] 本地真实 loopback E2E（对端 `r12_loopback_server`）exit 0 并记录 `evidence_run` 证据。
+- [x] `cargo test --locked`、`--all-features`、`--no-default-features --features client-ft`、clippy（all-targets all-features `-D warnings`）、fmt `--check` 全绿。
+- [x] `docs/ft-client-api.md` 与 `README.md` 含 R12 联调说明并保留「未部署 / 0.5.0 未发布」注记。
+- [x] 未改 `src/**`、`tests/**`、`docs/ft-client-contract.md`、`docs/r12-loopback.md`、他仓源码/配置、伞仓；未联网/真实凭证/push/部署；仅 §0.1 范围内文件（todo 实际改动 4 个）。
 
 ## 4. 证据要求
 
@@ -239,3 +240,8 @@ PY
 ## 验收记录
 
 - （待 plan 验收）
+
+- 2026-12-17T09:32:55.811Z **通过** by plan — head 014bbac4 (dirty)
+  - 依据: cargo build --locked --no-default-features --features client-ft --example ft_loopback_check (exit 0)
+  - 说明: plan 独立复核通过：scope_check(todo)=PASS（4 改动文件：Cargo.toml、examples/ft_loopback_check.rs、docs/ft-client-api.md、README.md；未改 src/tests/契约文档/他仓）；E1–E6/E9–E14 静态全绿（test --locked / --all-features / client-ft、clippy -D warnings、fmt、build example）；E8 canonical E2E exit 0 全部 16 项 PASS（含 get_order 经 M15 percent-decode 修复、submit_dry_run 200 字段、401 auth_error、403 write_not_approved、只读写门）；plan 在 lane 独立复跑 E2E（127.0.0.1 临时端口，server canonical e228c95）全部 PASS + cargo test --locked --all-features 205+15+16 全绿。接受 M6；请 todo commit_request 含 4 改动文件 + TODO-M6.md + docs/evidence/M6.jsonl，经 main/user 批准后 commit（不 push）；随后 main lane_merge。 注意：最新证据之后工作区又发生了变化，建议重新跑 evidence_run。
+
