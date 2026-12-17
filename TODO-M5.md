@@ -1,5 +1,6 @@
 ---
-status: planned
+sha: d103a21c08daa2bf0eaebd76a3a9cdaf4e9bb511
+status: accepted
 tdd: false
 ---
 
@@ -222,17 +223,17 @@ tdd: false
 
 ## 3. 验收标准
 
-- [ ] `Cargo.toml` 有 `client-ft = []`，`default` 仍为 `["client-a","client-tw"]`；无新增依赖；版本仍 `0.4.2`；`Cargo.lock` 未改。
-- [ ] `ClientConfig::ft_default()` = `http://127.0.0.1:8789`，`AuthMethod::Bearer`，有单测。
-- [ ] `FtClient` 可用 `client-ft` feature 编译并实现 `BrokerClient`；固有方法 `health`/`accounts`/`account_for`/`positions_for`/`list_orders`/`get_order`/`submit_order`/`cancel_order` 均存在且 typed。
-- [ ] 写门：`allow_writes=false` 且 `dry_run=false` 的 `submit_order` 与任意 `cancel_order` 返回 `Error::InvalidRequest` 且 **零 HTTP 请求**；`dry_run=true`（缺省 true）可发 dry-run POST；`allow_writes=true` 才可真写；统一 trait 的 `submit_order` 同受写门约束。
-- [ ] typed 模型字段/枚举字符串/`*_e8`/缺省与 `docs/ft-client-contract.md` 一致；JSON 无浮点、无 `schema_version`。
-- [ ] `tests/ft_client.rs` 覆盖只读端点、Bearer 头、写门零请求、dry-run、错误体→`Error::Api`、`Box<dyn BrokerClient>`。
-- [ ] `cargo test --locked`、`cargo test --locked --all-features`、`cargo test --locked --no-default-features --features client-ft` 全绿。
-- [ ] `cargo clippy --all-targets --locked --all-features -- -D warnings`、`cargo fmt --all -- --check` 全绿。
-- [ ] `docs/ft-client-api.md` 与 `README.md` 含 M8 服务端未上线依赖注记与 feature 表。
-- [ ] 未改 A/TW 源码与 `src/types.rs`/`src/http.rs`/`src/response.rs`/`src/auth.rs`/`src/error.rs`；未改版本/CHANGELOG/伞仓/他仓；未 push/部署。
-- [ ] 仅 §0.1 的 10 个文件改动（`docs/ft-client-contract.md` 为 plan 预写、未改）；`scope_check(todo)=PASS`。
+- [x] `Cargo.toml` 有 `client-ft = []`，`default` 仍为 `["client-a","client-tw"]`；无新增依赖；版本仍 `0.4.2`；`Cargo.lock` 未改。
+- [x] `ClientConfig::ft_default()` = `http://127.0.0.1:8789`，`AuthMethod::Bearer`，有单测。
+- [x] `FtClient` 可用 `client-ft` feature 编译并实现 `BrokerClient`；固有方法 `health`/`accounts`/`account_for`/`positions_for`/`list_orders`/`get_order`/`submit_order`/`cancel_order` 均存在且 typed。
+- [x] 写门：`allow_writes=false` 且 `dry_run=false` 的 `submit_order` 与任意 `cancel_order` 返回 `Error::InvalidRequest` 且 **零 HTTP 请求**；`dry_run=true`（缺省 true）可发 dry-run POST；`allow_writes=true` 才可真写；统一 trait 的 `submit_order` 同受写门约束。
+- [x] typed 模型字段/枚举字符串/`*_e8`/缺省与 `docs/ft-client-contract.md` 一致；JSON 无浮点、无 `schema_version`。
+- [x] `tests/ft_client.rs` 覆盖只读端点、Bearer 头、写门零请求、dry-run、错误体→`Error::Api`、`Box<dyn BrokerClient>`。
+- [x] `cargo test --locked`、`cargo test --locked --all-features`、`cargo test --locked --no-default-features --features client-ft` 全绿。
+- [x] `cargo clippy --all-targets --locked --all-features -- -D warnings`、`cargo fmt --all -- --check` 全绿。
+- [x] `docs/ft-client-api.md` 与 `README.md` 含 M8 服务端未上线依赖注记与 feature 表。
+- [x] 未改 A/TW 源码与 `src/types.rs`/`src/http.rs`/`src/response.rs`/`src/auth.rs`/`src/error.rs`；未改版本/CHANGELOG/伞仓/他仓；未 push/部署。
+- [x] 仅 §0.1 的 10 个文件改动（`docs/ft-client-contract.md` 为 plan 预写、未改）；`scope_check(todo)=PASS`。
 
 ## 4. 证据要求
 
@@ -258,3 +259,10 @@ evidence_run(repo="broker_client", milestone="M5", command="cargo fmt --all -- -
   `commit_request(repo="broker_client", milestone="M5", ...)` → main/user 批准 → `commit`（不 push）。
 - 提交信息建议：`feat(M5): 新增 FtClient(client-ft) 最小骨架（loopback HTTP 8789 契约 + 写门）`。
 - 完成后由 plan 汇总回报 main（含端点契约已写入 `docs/ft-client-contract.md` / `docs/ft-client-api.md`）。
+
+## 验收记录
+
+- 2026-12-17T07:36:33.003Z **通过** by plan — head d103a21c (dirty)
+  - 依据: cargo fmt --all -- --check (exit 0)
+  - 说明: plan 独立复核 lane broker_client-M5-9b11eb 后验收：scope_check(todo)=PASS（9 改动文件全在 TODO §0.1 影响清单内；docs/ft-client-contract.md 未改）；复核 FtClient 固有 typed 方法/写门（allow_writes=false 时 dry_run=false 提交与撤单零 HTTP）/错误映射 {error:{code,message,detail}}→Error::Api/Bearer 头/统一 BrokerClient 兼容层/README 与 docs/ft-client-api.md 的 M8 未上线注记均与冻结契约一致；plan 在当前树 b58b8169 复跑 E14–E18 全绿（cargo test --locked、--all-features、--no-default-features --features client-ft、clippy -D warnings、fmt --check）。提交时请包含 docs/evidence/M5.jsonl 与 TODO-M5.md（机器管理文件），不含未改动的 docs/ft-client-contract.md。
+

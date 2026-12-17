@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Ye-Yu-Mo/broker_client/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-Yu-Mo/broker_client/actions/workflows/ci.yml)
 
-面向两个券商交易 server 的 Rust 异步客户端库：
+默认支持以下两个交易服务的 Rust 异步客户端库：
 
 - **A 股 server**（`AClient`）— [stock_broker_a_server](https://github.com/Ye-Yu-Mo/stock_broker_a_server)：同花顺 macOS 自动化交易服务
 - **台股 server**（`TwClient`）— [stock-broker-tw-server](https://github.com/Ye-Yu-Mo/stock-broker-tw-server)：台股交易服务
@@ -15,6 +15,7 @@
 |---|---|---|
 | `client-a` | 是 | A 股 server 客户端（`AClient`） |
 | `client-tw` | 是 | 台股 server 客户端（`TwClient`） |
+| `client-ft` | 否 | 非凸仿真盘客户端 `FtClient`（本地测试） |
 | `ws` | 否 | WebSocket 事件流与自动重连支持 |
 
 ```bash
@@ -22,7 +23,7 @@ cargo build --no-default-features          # 只编译公共核心
 cargo build --features client-tw           # 只编译台股客户端
 cargo build --features client-a            # 只编译 A 股客户端
 cargo build --features client-a,client-tw  # 同时编译两个客户端（默认）
-cargo build --all-features                 # 两个客户端 + WebSocket
+cargo build --all-features                 # 全部客户端及可用的 WebSocket 功能
 ```
 
 ## 支持的 server
@@ -31,14 +32,22 @@ cargo build --all-features                 # 两个客户端 + WebSocket
 |---|---|---|
 | `AClient` | [A 股 / 同花顺 server](https://github.com/Ye-Yu-Mo/stock_broker_a_server) | `http://127.0.0.1:8787` |
 | `TwClient` | [stock-broker-tw-server](https://github.com/Ye-Yu-Mo/stock-broker-tw-server) | `http://127.0.0.1:8000` |
+| `FtClient` | `stock_broker_ft_server`（M8 未上线） | `http://127.0.0.1:8789`（仅 loopback） |
 
-两个客户端都支持 `Authorization: Bearer <token>` 和 `X-Auth-Token: <token>`。
+A 股与台股客户端都支持 `Authorization: Bearer <token>` 和 `X-Auth-Token: <token>`。
 默认使用 `Bearer`；A 股 server 同时接受 `X-Auth-Token`。
 
 A 股客户端额外支持：
 
 - 持仓 `today_qty` / `yesterday_qty`（今仓 / 昨仓）
 - `notify_test()`：发送飞书测试报警，对应 `POST /v1/notify/test`
+
+## FtClient（非凸仿真盘，`client-ft`）
+
+启用 `client-ft` 后，使用 `ClientConfig::ft_default().token(token)` 配置 Bearer token。
+客户端默认只读（`allow_writes=false`），允许模拟校验，拒绝实际提交与撤单。
+依赖的 `stock_broker_ft_server` M8 HTTP 服务端尚未上线。当前仅用本地 wiremock 验证。
+参见 [FtClient API 与模拟校验示例](docs/ft-client-api.md)。
 
 ## 统一抽象 `BrokerClient`
 

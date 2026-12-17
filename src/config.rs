@@ -67,6 +67,16 @@ impl ClientConfig {
         Self::new("http://127.0.0.1:8787")
     }
 
+    /// Returns the default configuration for the FT (非凸仿真盘) server.
+    ///
+    /// The server listens on loopback `http://127.0.0.1:8789` only and
+    /// authenticates every request with `Authorization: Bearer <token>`.
+    /// The token is supplied by the caller via [`Self::token`]; see
+    /// `docs/ft-client-contract.md` for the endpoint contract.
+    pub fn ft_default() -> Self {
+        Self::new("http://127.0.0.1:8789")
+    }
+
     /// Builder-style override for [`Self::base_url`].
     pub fn base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = base_url.into();
@@ -186,6 +196,14 @@ mod tests {
         let config = ClientConfig::a_default();
         assert_eq!(config.base_url, "http://127.0.0.1:8787");
         assert_eq!(config.auth_method, AuthMethod::Bearer);
+    }
+
+    #[test]
+    fn ft_defaults_match_expected_loopback_server() {
+        let config = ClientConfig::ft_default();
+        assert_eq!(config.base_url, "http://127.0.0.1:8789");
+        assert_eq!(config.auth_method, AuthMethod::Bearer);
+        assert_eq!(config.token, None);
     }
 
     #[test]

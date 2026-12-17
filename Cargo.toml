@@ -15,7 +15,23 @@ exclude = [".claude/**", ".mcp.json", ".mpt-root", ".mpt-lane.json", "AGENTS.md"
 default = ["client-a", "client-tw"]
 client-a = []
 client-tw = []
+client-ft = []
 ws = ["dep:tokio-tungstenite", "dep:futures-util"]
+
+[[test]]
+name = "unified"
+path = "tests/unified.rs"
+required-features = ["client-a", "client-tw"]
+
+[[test]]
+name = "ft_client"
+path = "tests/ft_client.rs"
+required-features = ["client-ft"]
+
+[[example]]
+name = "unified_flow"
+path = "examples/unified_flow.rs"
+required-features = ["client-a", "client-tw"]
 
 [dependencies]
 tokio = { version = "1", features = ["time", "rt", "sync"] }
