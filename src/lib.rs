@@ -5,6 +5,7 @@
 //!
 //! - `TwClient` under the `client-tw` feature (default).
 //! - `AClient` under the `client-a` feature (default).
+//! - `FtClient` under the `client-ft` feature (non-default; FT simulated server).
 //! - WebSocket dependencies/APIs under the `ws` feature.
 
 pub mod auth;
@@ -51,6 +52,17 @@ pub use client::a::MockAccount as AMockAccount;
 pub use client::a::OrderRequest as AOrderRequest;
 #[cfg(feature = "client-a")]
 pub use client::a::Position as APosition;
+
+#[cfg(feature = "client-ft")]
+pub use client::FtClient;
+
+#[cfg(feature = "client-ft")]
+pub use client::ft::{
+    AccountSnapshot as FtAccountSnapshot, CancelOrderRequest as FtCancelOrderRequest,
+    CancelOrderResponse, Fees, FtAccountsResponse, FtErrorDetail, FtHealth, FtOrderQuery, FtSymbol,
+    OrderUpdate as FtOrderUpdate, PositionSnapshot as FtPositionSnapshot, QueryOrderResponse,
+    SubmitOrderRequest, SubmitOrderResponse, SubmitResult,
+};
 
 pub use auth::AuthMethod;
 pub use client::BrokerClient;
