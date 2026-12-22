@@ -16,6 +16,24 @@
 
 ---
 
+## [Unreleased]
+
+> `broker_client` 0.5.0 尚未发布；M8 不修改版本号与 `Cargo.toml`。
+
+### Added
+
+- A 客户端 `AClient::with_mock_only(bool)`（builder，默认 `false`；`is_mock_only()`）：开启后 `submit_order` 拒绝非 `mock=true` 请求、`cancel_order` / `replace_order` 一律 fail-closed 返回 `Error::InvalidRequest`，**零 HTTP**；默认关闭时既有写接口行为与请求体逐字节不变
+- `AClient::submit_mock_order(account, &OrderRequest)`：校验 `client_order_id`/`symbol` 非空、`price`/`quantity` 有效、`dry_run != true`、`account` 字符集 `[A-Za-z0-9_-]{1,32}`，强制 `mock=true`/`dry_run=false` 并设置 `account` 后 POST `/v1/orders`
+- `AClient::find_order(client_order_id) -> Result<Option<Order>>`：仅 404（`Error::Api` 或 `Error::Http`）→ `Ok(None)`，业务/传输错误透传
+- `ListOrdersQuery { status, start_ms, end_ms }` + `AClient::list_orders_query`：查询本地订单记录（`GET /v1/orders` 仅带 `status`/`start`/`end`，绝不发送 `type=order|trade`；全缺省发送 `start=0`）
+- `Order::{is_mock,is_terminal,was_accepted}` 幂等/终态辅助（`Filled` 线值仍为 Working，`Confirmed` 才是已成）
+- 只读脱敏账户视图：`BrokerAAccountKind`（serde `"live"`/`"mock"`）、`BrokerAAccountView`、`PositionView`；`AClient::live_account_view()`（account+positions+health，账号末 4 位掩码，health 失败降级 `None`，account/positions 失败 fail-closed）、`AClient::mock_account_view(label)`（注入 label，equity 缺价不编造，非法 label 零 HTTP，404 透传）
+- `AClient::list_mock_accounts()` + `BrokerAMockAccountSummary`：解析 `GET /v1/mock/accounts`（server M15 T2，未上线仅 wiremock）按 `account` 排序，未知字段留在 `extra`
+- 测试：`tests/a_mock_readonly.rs`（wiremock）覆盖 mock-only 写门零 HTTP、`submit_mock_order` 校验与请求体、`find_order` 404/500/传输错误、`list_orders_query` 查询串、`Order` 辅助、live/mock 账户视图与掩码、默认客户端写请求体逐字节回归
+- 文档：`docs/a-client-api.md` 增加 broker-a 模拟盘执行（D165 重试/幂等契约：提交前未受理失败 5min 后幂等重试 1 次、已受理不重发、跨日不补、mock 成交后不可撤单、server 同键回放含 `Failed`/跨账户 400）与只读账户视图章节；`README.md` 示例
+
+---
+
 ## [0.4.2] - 2026-12-16
 
 ### Added

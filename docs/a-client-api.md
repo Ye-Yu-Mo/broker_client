@@ -358,6 +358,134 @@ mock 下单可通过可选 `account` 字段指定结算到哪个模拟账户（�
 
 统一 `BrokerClient` 上三者分别对应 `init_mock_account` / `mock_account` / `mock_account_for`（TW 同签名）。A 的 `Order`/统一 `OrderStatus` 都有类型化 `account` 字段，可据此归因每笔 mock 单。两个接口的错误都会映射为 `Error::Api`（`code = "error"`），不会退化成看不到服务端消息的传输错误。
 
+### `GET /v1/mock/accounts`（M15 T2，未上线）
+
+服务端 M15 T2 拟新增只读枚举端点（当前线上 server 尚未提供，本仓仅用 wiremock 验证解析）：
+
+```json
+{
+  "accounts": [
+    { "account": "dca", "cash": 100000.0, "positions_count": 2, "updated_at_ms": 1787910698041 }
+  ]
+}
+```
+
+客户端 `AClient::list_mock_accounts()` → `Result<Vec<BrokerAMockAccountSummary>>`：解析
+`{"accounts":[...]}` 并按 `account` 字典序排序；未知字段保留在 `BrokerAMockAccountSummary::extra`。
+端点不存在时 404 原样映射为 `Error::Api`。
+
+## broker-a 模拟盘执行（D165，`AClient`）
+
+本组 API 面向定投拆单等「只走 broker-a 模拟盘」的调用方（`ft_slicing`），以及 console 的
+只读账户展示。均为非破坏增量（`broker_client` 0.4.2；0.5.0 未发布，M8 不改版本）。
+
+### D165 重试/幂等契约
+
+- **仅提交前网络/未受理失败 5min 后幂等重试 1 次**；已受理后不重发；跨日不补发。
+  `HttpClient` 对 POST 从不自动重试，重试调度由调用方（ft_slicing）控制。
+- 「是否已受理」以 `find_order(client_order_id)` / `GET /v1/orders/{id}` 是否有本地记录判定；
+  有记录（即使 `Failed`）就不重发。`find_order` **只有 404 返回 `Ok(None)`**，传输/超时/解码/非 404
+  API 错误原样 `Err` —— 不得把不确定当不存在。
+- server 以 `client_order_id` 幂等：同账户重发返回**原记录**（含已成交或已落盘的 `Failed` 记录，
+  不重读盘口、不重复扣款/加仓）；跨账户复用同一 `client_order_id` 返回 `400`。
+- mock 单受理后立即撮合为终态（`Filled` 或 `Failed`），**mock 成交后不可撤单/改单**
+  （server 返回 `400`）。
+- mock 单查询/对账必须读**本地订单记录**（`GET /v1/orders/{id}` 或 `list_orders_query`）；
+  `GET /v1/orders?type=order|trade` 是**同花顺实盘面板**（不含 mock 单），不得用于对账。
+
+### 客户端方法
+
+```rust,no_run
+use broker_client::{AClient, AOrderRequest, ClientConfig, ListOrdersQuery};
+
+async fn demo() -> Result<(), broker_client::Error> {
+    let client = AClient::new(ClientConfig::new("http://127.0.0.1:8787"))
+        // 只允许 mock 写：非 mock submit 与所有 cancel/replace 在本地拒绝（零 HTTP）。
+        .with_mock_only(true);
+
+    // 参数校验 + 强制 mock=true / dry_run=false + 设置 account 后 POST /v1/orders。
+    let order = client
+        .submit_mock_order(
+            Some("dca"),
+            &AOrderRequest::new("dca-20261222-512690-1", "512690", "buy", 1.234, 200, false),
+        )
+        .await?;
+    println!("mock={} terminal={} accepted={}", order.is_mock(), order.is_terminal(), order.was_accepted());
+
+    // 幂等前置查询：只有 404 → None；其它错误透传。
+    match client.find_order("dca-20261222-512690-1").await? {
+        Some(existing) if existing.was_accepted() => { /* 不重发 */ }
+        _ => { /* 可重试 */ }
+    }
+
+    // 对账：本地记录过滤查询（绝不发送 type=order|trade）；全缺省时发送 start=0。
+    let records = client
+        .list_orders_query(&ListOrdersQuery {
+            status: Some("Filled".to_owned()),
+            start_ms: Some(1_787_000_000_000),
+            end_ms: None,
+        })
+        .await?;
+    println!("{} local records", records.data.len());
+    Ok(())
+}
+```
+
+- `AClient::with_mock_only(bool)`（builder，默认 `false`）：开启后 `submit_order` 对
+  `request.mock != Some(true)` 返回 `Error::InvalidRequest`，`cancel_order` / `replace_order`
+  一律 fail-closed 返回 `Error::InvalidRequest`，**零 HTTP**。默认 `false` 时既有方法行为与请求体
+  逐字节不变。`is_mock_only()` 可查询当前开关。
+- `AClient::submit_mock_order(account, &OrderRequest)`：校验 `client_order_id` / `symbol` 去空白
+  后非空、`price` 有限且 `> 0`、`quantity > 0`、`dry_run == false`、`account`（若给出）匹配
+  `[A-Za-z0-9_-]{1,32}`（空串 = 默认账户并省略 `account` 字段）；忽略调用方请求里的 `mock` /
+  `dry_run` / `account` 并强制为 `mock=true`、`dry_run=false`、规范化后的 `account`。
+- `AClient::find_order(client_order_id) -> Result<Option<Order>>`：`GET /v1/orders/{id}`；
+  `Error::Api{status:404}`（含 `{"error":...}` 与 `{code,message,detail}` 两种错误体）与
+  `Error::Http{status:404}` → `Ok(None)`，其它错误透传。
+- `AClient::list_orders_query(&ListOrdersQuery{status, start_ms, end_ms})`：
+  `GET /v1/orders` 仅带 `status` / `start`（epoch ms）/ `end`（epoch ms），缺省字段不发送；
+  三者全缺省时发送 `start=0` 以进入 server 本地记录分支；`status` 原样透传不做本地枚举校验。
+- `Order::{is_mock,is_terminal,was_accepted}`：
+  `is_mock` = `mock == Some(true)`；`is_terminal` 见「订单状态语义」的终态集合
+  （`Confirmed`/`Cancelled`/`已废`/`Rejected`/`Failed` 等；`Filled` 线值仍为 Working，非终态）；
+  `was_accepted` = 有非空 `status` 且语义状态不是 `Rejected`/`Failed`。
+
+## 只读账户视图（console 用）
+
+只读、无写请求、脱敏：不包含 `raw` 面板原文、token、Cookie 或完整物理账号。
+
+```rust,no_run
+use broker_client::{AClient, BrokerAAccountKind};
+
+async fn demo(client: &AClient) -> Result<(), broker_client::Error> {
+    // 实盘：GET /v1/account + /v1/positions + /v1/health（3 次只读）。
+    let live = client.live_account_view().await?;
+    assert_eq!(live.kind, BrokerAAccountKind::Live);
+    println!("{:?}", live.masked_account_id); // 仅末 4 位，如 "********9012"
+
+    // 模拟：GET /v1/mock/account?account=<label>（单次只读；None/空 = 默认账户，label=None）。
+    let mock = client.mock_account_view(Some("dca")).await?;
+    assert_eq!(mock.kind, BrokerAAccountKind::Mock);
+    assert_eq!(mock.equity, None); // 模拟账户无行情价，不编造 equity
+
+    // 服务端 M15 T2 枚举端点（未上线时 404 → Error::Api）。
+    let _accounts = client.list_mock_accounts().await?;
+    Ok(())
+}
+```
+
+- `BrokerAAccountKind`：serde 小写 `"live"` / `"mock"`，显式区分实盘与模拟（server 响应无模式字段）。
+- `BrokerAAccountView`：`kind`、`label`、`masked_account_id`、`cash`、`equity`、`positions
+  (Vec<PositionView>)`、`updated_at_ms`、`as_of`、`halted`、`live_enabled`、`health_reason`。
+- `live_account_view()`：`/v1/account` 或 `/v1/positions` 失败整体 `Err`（fail-closed）；
+  `/v1/health` 失败时账户/持仓仍返回，`halted` / `live_enabled` / `health_reason` 为 `None`。
+  `halted` 来自 health 的 `panic.panicked`。
+- `mock_account_view(label)`：`label` 校验同 `mock_account_for`（非法 → `InvalidRequest` 零 HTTP）；
+  server 不回显账户名，客户端注入规范化后的 `label`；`equity` 恒 `None`（缺价不编造）；
+  404 映射为 `Error::Api`。server 当前**无** mock 账户枚举端点（M15 T2 未上线），console 需按
+  已知 label 逐个查询。
+- 掩码口径：账号长度 > 4 时保留末 4 位、其余替换为 `*`；长度 ≤ 4 时全 `*`；空/缺失为 `None`。
+
 ## WebSocket
 
 `GET /v1/ws` 建立长连接，服务端推送事件：

@@ -211,6 +211,44 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 - `dry_run=true` 只填表单不点确认，与 `mock` 同时为 `true` 会被客户端提前拒绝（`Error::InvalidRequest`）。
 - 模拟账户未初始化时 `mock` 下单返回 `400`，映射为 `Error::Api`（`message` 为服务端原文）。
 
+### 仅 mock 写门、幂等查询与只读账户视图（M8，未发布）
+
+`AClient::with_mock_only(true)` 让客户端只允许模拟盘写：非 mock 下单与所有撤单/改单直接在本地
+返回 `Error::InvalidRequest`（零 HTTP）。`submit_mock_order(account, &request)` 负责参数校验并强制
+`mock=true` / `dry_run=false`；`find_order(id)` 只有 404 返回 `Ok(None)`（其它错误透传，避免把
+不确定当不存在）；`list_orders_query(&ListOrdersQuery{..})` 查询**本地订单记录**（绝不发送
+`type=order|trade`，那是同花顺实盘面板）。console 可用只读脱敏视图：
+
+```rust,no_run
+use broker_client::{AClient, AOrderRequest, BrokerAAccountKind, ClientConfig, ListOrdersQuery};
+
+async fn demo() -> Result<(), broker_client::Error> {
+    let client = AClient::new(ClientConfig::new("http://127.0.0.1:8787")).with_mock_only(true);
+
+    let order = client
+        .submit_mock_order(Some("dca"), &AOrderRequest::new("dca-1", "512690", "buy", 1.234, 200, false))
+        .await?;
+    println!("terminal={}", order.is_terminal());
+
+    // 幂等/对账：仅 404 → None；缺省过滤会发送 start=0 读取全部本地记录。
+    let _existing = client.find_order("dca-1").await?;
+    let _records = client
+        .list_orders_query(&ListOrdersQuery { status: Some("Filled".into()), ..Default::default() })
+        .await?;
+
+    // 只读脱敏视图：live 掩码末 4 位，mock 注入 label 且 equity 缺价不编造。
+    let live = client.live_account_view().await?;
+    assert_eq!(live.kind, BrokerAAccountKind::Live);
+    let mock = client.mock_account_view(Some("dca")).await?;
+    assert_eq!(mock.kind, BrokerAAccountKind::Mock);
+    assert_eq!(mock.equity, None);
+    Ok(())
+}
+```
+
+`broker_client` 0.5.0 尚未发布；M8 不修改版本号与 `Cargo.toml`。详见
+[docs/a-client-api.md](docs/a-client-api.md) 的「broker-a 模拟盘执行」「只读账户视图」章节。
+
 ## WebSocket 事件
 
 启用 `ws` feature 后，两个客户端都提供：
