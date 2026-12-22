@@ -200,6 +200,40 @@ impl FtClient {
         self.post(&path, request).await
     }
 
+    /// `POST /v1/orders?route_key=<route_key>` — submit routed by `route_key`.
+    ///
+    /// The server resolves `route_key` to a unique virtual subaccount, so this
+    /// surface never sends an `account` parameter (even when a default account
+    /// is configured). Leading/trailing whitespace in `route_key` is trimmed
+    /// and the key is percent-encoded as a query value; an empty or blank key
+    /// returns [`Error::InvalidRequest`] with zero HTTP requests.
+    ///
+    /// The write gate matches [`FtClient::submit_order`]: a real submission
+    /// (`request.dry_run == false`) is rejected with [`Error::InvalidRequest`]
+    /// and zero HTTP requests unless `allow_writes=true`. Dry-runs are always
+    /// allowed.
+    pub async fn submit_order_routed(
+        &self,
+        route_key: &str,
+        request: &SubmitOrderRequest,
+    ) -> Result<SubmitOrderResponse> {
+        let route_key = route_key.trim();
+        if route_key.is_empty() {
+            return Err(Error::InvalidRequest(
+                "FT route_key is required and must not be blank".to_owned(),
+            ));
+        }
+        if !request.dry_run && !self.allow_writes {
+            return Err(Error::InvalidRequest(
+                "FT write gate: allow_writes=false rejects submit_order_routed with \
+                 dry_run=false; use dry_run=true or enable writes"
+                    .to_owned(),
+            ));
+        }
+        let path = format!("/v1/orders?route_key={}", encode_query_value(route_key));
+        self.post(&path, request).await
+    }
+
     /// `POST /v1/orders/{client_order_id}/cancel?account=<label>` — cancel an order.
     ///
     /// Always requires `allow_writes=true`; otherwise returns
