@@ -1,4 +1,6 @@
 ---
+sha: 92aef797b43c43f818ee999ff21692e79522f6dd
+status: accepted
 tdd: false
 ---
 
@@ -65,11 +67,11 @@ tdd: false
 
 ## 验收标准
 
-- [ ] `CHANGELOG.md` `[0.5.0]` Added 含 `client-ft` / `FtClient` 条目；更早版本未改动；无 `[Unreleased]`
-- [ ] `README.md` / `docs/ft-client-api.md` / `docs/a-client-api.md` / `docs/release-0.5.0.md` 0.5.0 状态一致
-- [ ] `cargo test --locked --all-features` 全绿；clippy `-D warnings`、fmt `--check` exit 0
-- [ ] `cargo package --list --locked` 59 文件且不含 `.claude/`、`.mcp.json`、`.mpt-root`、`.mpt-lane.json`、`AGENTS.md`；`cargo publish --dry-run --locked` 成功（未真发）
-- [ ] 未改清单外文件（`scope_check` PASS）；未 tag/push/publish
+- [x] `CHANGELOG.md` `[0.5.0]` Added 含 `client-ft` / `FtClient` 条目；更早版本未改动；无 `[Unreleased]`
+- [x] `README.md` / `docs/ft-client-api.md` / `docs/a-client-api.md` / `docs/release-0.5.0.md` 0.5.0 状态一致
+- [x] `cargo test --locked --all-features` 全绿；clippy `-D warnings`、fmt `--check` exit 0
+- [x] `cargo package --list --locked` 59 文件且不含 `.claude/`、`.mcp.json`、`.mpt-root`、`.mpt-lane.json`、`AGENTS.md`；`cargo publish --dry-run --locked` 成功（未真发）
+- [x] 未改清单外文件（`scope_check` PASS）；未 tag/push/publish
 
 ## 4. 证据命令（`evidence_run(M9)`）
 
@@ -92,3 +94,10 @@ git diff --stat 339428ae..HEAD   # 核对仅 docs/CHANGELOG/README
 - `todo@broker_client` 在 lane 实现 → `milestone_complete(M9)` → `plan@broker_client` 验收 →
   `commit_request(repo="broker_client", milestone="M9", ...)` → 用户/main 批准 → `commit`（不 push）。
 - 完成后由 main 向用户给出 tag/push/`cargo publish` 命令（见 `docs/release-0.5.0.md` §5），**agent 不执行**。
+
+## 验收记录
+
+- 2026-12-22T14:53:51.484Z **通过** by plan — head 92aef797 (dirty)
+  - 依据: git diff --stat && git status --short (exit 0)
+  - 说明: plan 验收：lane broker_client-M9-43026a 仅改 CHANGELOG.md（[0.5.0] Added 顶部新增 1 行 client-ft/FtClient，纯新增不改旧条目）、README.md（0.5.0 内容含 M5/M6+M7+M8 事实修正）、docs/release-0.5.0.md（§2/§3 缺口标记已补齐）+ workflow 管理的 TODO-M9.md/evidence；E1-E9 核对（test 205+36+15+9+16、clippy、fmt exit 0；package --list 59 文件；publish --dry-run aborting upload due to dry run）。无代码/依赖改动；未 tag/push/publish。 注意：最新证据之后工作区又发生了变化，建议重新跑 evidence_run。
+

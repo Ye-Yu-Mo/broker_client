@@ -263,7 +263,7 @@ async fn demo() -> Result<(), broker_client::Error> {
 }
 ```
 
-`broker_client` 0.5.0 已完成本地发布准备（尚未打 tag 或发布），包含 M8 与 M7。详见
+`broker_client` 0.5.0 已完成本地发布准备（尚未打 tag 或发布），包含 M5/M6（`client-ft` / `FtClient`）、M7 与 M8。详见
 [docs/a-client-api.md](docs/a-client-api.md) 的「broker-a 模拟盘执行」「只读账户视图」章节。
 
 ## WebSocket 事件

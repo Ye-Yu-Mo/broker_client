@@ -21,7 +21,7 @@
 | 检查项 | 命令 | 结论 |
 |---|---|---|
 | 版本 | `Cargo.toml` `[package] version`；`git diff v0.4.2..HEAD -- Cargo.lock` | `Cargo.toml` = `0.5.0`；`Cargo.lock` 仅 `broker_client` 版本行由 `0.4.2` → `0.5.0`，依赖图未动 |
-| CHANGELOG | `grep -n '^## \[' CHANGELOG.md` | 顶层 `[0.5.0] - 2026-12-22`（含 M8 + M7 条目），无 `[Unreleased]`；**缺口**：见 §3 第 1 条（缺 `client-ft` / `FtClient` 新增条目） |
+| CHANGELOG | `grep -n '^## \[' CHANGELOG.md` | 顶层 `[0.5.0] - 2026-12-22`（含 M8 + M7 条目），无 `[Unreleased]`；原缺口（缺 `client-ft` / `FtClient` 新增条目，见 §3 第 1 条）已由 M9 补齐 |
 | README / docs | `grep -n "0\.5\.0" README.md docs/*.md` | `README.md` 与 `docs/ft-client-api.md` 已写「0.5.0 已完成发布准备，尚未打 tag 或发布」；`docs/a-client-api.md` 旧注记「`broker_client` 0.4.2；0.5.0 未发布，M8 不改版本」已在 M9 修正 |
 | 测试 | `cargo test --locked --all-features` | exit 0：unit 205 + `a_mock_readonly` 36 + `ft_client` 15 + `ft_route_key` 9 + `unified` 16 passed，0 failed |
 | Clippy | `cargo clippy --locked --all-targets --all-features -- -D warnings` | exit 0 |
@@ -34,11 +34,14 @@
 
 ## 3. 缺口清单
 
-1. **CHANGELOG `[0.5.0]` 缺 `client-ft` / `FtClient` 新增条目（发布前需补齐，M9 docs-only）**：
+1. **（已在 M9 补齐）CHANGELOG `[0.5.0]` 缺 `client-ft` / `FtClient` 新增条目（发布前需补齐，M9 docs-only）**：
    `[0.5.0]` 的 Added 只写了 `FtClient::submit_order_routed`，没有写相对 0.4.2 **首次发布**的
    `client-ft` feature（默认关闭）与 `FtClient` 既有方法、默认只读写门、`tests/ft_client.rs`、
    `examples/ft_loopback_check.rs`。M5/M6 在 0.4.2 之后加入、随 0.5.0 发布；不补则升级方从 CHANGELOG
    看不出新 feature。plan 无 `CHANGELOG.md` 写 ACL，由 M9 docs lane（todo@broker_client）补录。
+   **状态（M9 补齐）**：`[0.5.0]` Added 顶部已新增 `client-ft` feature（默认关闭）与 `FtClient` 条目（含方法集、
+   默认只读写门、`with_allow_writes(bool)`、`with_default_account`、`BrokerClient` 兼容层、`tests/ft_client.rs`、
+   `examples/ft_loopback_check.rs`）；既有 `[0.5.0]` 条目与更早版本未改动。
 2. **`docs/a-client-api.md` 旧注记**（「0.4.2；0.5.0 未发布，M8 不改版本」）→ 已改为「0.5.0 新增；0.5.0 尚未发布」（本轮 plan 文档改动，随 M9 提交）。
 3. **无代码缺口**：M7/M8 验收项全绿；`cargo package --list` 与 `cargo publish --dry-run` 通过；无需改 `src/`、`tests/`、`Cargo.toml`、`Cargo.lock`。
 4. 非阻塞说明：打包内含 `PLAN.md`、`TODO-*.md`、`docs/evidence/*.jsonl`、`docs/agent-questions.md`（沿用 0.4.2 打包范围，无凭证）；根 workspace `Cargo.lock` 同时含 registry `0.4.2`（`ex_monitor`）与 path `0.5.0`（workspace 成员），属预期（见 §7）。
