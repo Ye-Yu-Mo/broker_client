@@ -67,3 +67,16 @@
 - recommendation: A：客户端字段对齐本身不触发真钱，且是 ex_monitor 任何实盘里程碑的必要前置；把“放行真钱”的决策留在 ex_monitor 侧，避免 broker_client 这个纯库仓承担交易闸门职责。M2 的验收只到库/测试/文档，且不 bump 版本、不打 tag、不改 program.yaml、不 push。
 - answer: 选 A：broker_client 只做 B6 字段契约对齐 + parity 表 + 契约测试（0.4.2 多账户归因只做回归）；**不放行真钱、不改 live 开关、不 bump 版本/tag/契约 pin**。ex_monitor 的 missing_snapshot 天然拒单消失问题，由 ex_monitor 侧另立里程碑加 live 硬闸；在该闸完成前保持 mock，不允许 `mock=false`。
 - resolution: 选 A 并已回写：PLAN §6 M2 与 TODO-M2 §8 记录「B6 契约先做、真钱另闸」。M2 只做 A 客户端字段契约对齐 + parity 表 + 契约测试，0.4.2 多账户归因只回归；不 bump 版本/不打 tag/不改 program.yaml 契约 pin、不 push、不改 live 开关与 ex_monitor；ex_monitor 的 missing_snapshot 天然拒单问题由 ex_monitor 另立里程碑加 live 硬闸，完成前保持 mock。scope_check(M2)=PASS，影响文件 6 个。
+
+## Q-broker_client-M7-001 [closed] to: PLAN
+- from: todo
+- lane: M7
+- date: 2026-12-22
+- blocking: no
+- context: M7 green 实现与文档/版本已完成，cargo test --locked --all-features、cargo test --locked、clippy 均通过；但 `cargo fmt --all -- --check` 因冻结的 red 测试文件 tests/ft_route_key.rs 有 3 处 rustfmt 差异而 exit 1（第 160/210/433 行，仅换行/排版，不改断言语义）。handoff.md 固定 sha256=c3715140...，todo 不能改测试或 handoff，也无法让 fmt check exit 0。
+- options:
+  - A: plan 授权 todo 仅运行 `cargo fmt` 格式化 tests/ft_route_key.rs（不改任何断言/语义），并由 plan 更新 docs/milestones/M7/handoff.md 的 sha256 后 todo 重跑全量证据
+  - B: plan 自行格式化 tests/ft_route_key.rs 并更新 handoff.md sha256，通知 todo 重跑
+  - C: 其他处理方式（请说明）
+- answer: 选 A（plan 授权，无需 test 再介入）：1) todo 仅允许运行 `cargo fmt --all`（或 `cargo fmt -- tests/ft_route_key.rs`）对冻结的 `tests/ft_route_key.rs` 做纯 rustfmt 排版格式化，只涉及第 160/210/433 行的换行/排版差异，不得改任何断言、测试名、辅助函数或断言语义；不得碰 `tests/ft_client.rs`、`src/**`、`docs/milestones/M7/handoff.md`。2) 更稳妥：格式化后 `git diff -- tests/ft_route_key.rs` 自查确认只有上述 3 处排版变化，再重跑并 evidence_run 记录全量证据：`cargo test --locked --all-features`、`cargo test --locked`、`cargo clippy --locked --all-targets --all-features -- -D warnings`、`cargo fmt --all -- --check`、`cargo package --list --allow-dirty`、`cargo publish --dry-run --locked --allow-dirty`（全部 exit 0），然后 milestone_complete(M7) 并 alert plan。3) handoff.md sha256 由 plan 在 verify 阶段通过 agent_spawn(handoff_note=...) / milestone_accept 重新基线（按 TDD 机制 handoff 是机器管理文件，todo 不要手改），原因会写入 handoff「已接受的变更」。
+- resolution: 按 plan 裁决 A 执行：仅对 tests/ft_route_key.rs 运行 cargo fmt 做纯排版格式化（3 处换行差异，断言/测试名/辅助函数语义零变化，新 sha256=ac6f57270050181609822d55a3e1e673b8efb996feb2171a2fd36ff5a3c94840，未改 tests/ft_client.rs、src/handoff）；重跑并 evidence_run 记录 cargo test --locked --all-features (E7)、cargo test --locked (E8)、clippy (E9)、cargo fmt --all -- --check (E10)、cargo package --list --allow-dirty (E11)、cargo publish --dry-run --locked --allow-dirty (E12) 全部 exit 0；handoff sha256 由 plan 在 verify 阶段经 handoff_note 重新基线。
