@@ -269,16 +269,19 @@
     request)` 强制 `mock=true`/`dry_run=false`、校验非空 `client_order_id` 与 account 字符集
     `[A-Za-z0-9_-]{1,32}`，返回 typed `Order`。
   - `AClient::find_order(client_order_id) -> Result<Option<Order>>`（仅 `Error::NotFound`→`None`，其它
-    错误原样返回）；`AClient::list_orders_query(ListOrdersQuery{status,start_ms,end_ms})`（`GET /v1/orders`
-    带 `status`/`start`/`end`，缺省字段不发送，响应兼容裸数组/包装）。
+    错误原样返回）；`AClient::list_order_records(ListOrdersQuery{status,start_ms,end_ms})`（本地订单记录：
+    `GET /v1/orders` 带 `status`/`start`/`end`，**不发 `type`**——`type=order|trade` 是实盘面板不含 mock；
+    无过滤时 `start=0`；对齐 a_server M15 契约）。
   - `Order` 只读辅助：`is_mock()`、`is_terminal()`（复用 `OrderState`）、`was_accepted()`（用于「已受理不重发」
     判定；规则见 docs）。
   - 只读账户视图：`BrokerAAccountKind::{Live, Mock}`、`BrokerAAccountView{kind, label, masked_account_id,
     cash, equity, positions, as_of/updated_at, halted, live_enabled, health_reason}`；
     `AClient::live_account_view()`（`/v1/account` + `/v1/positions` + `/v1/health`）与
     `AClient::mock_account_view(label)`（`/v1/mock/account?account=`，`kind=Mock`、注入 label、计算
-    equity=现金+持仓市值（缺价则 `None`，不编造））；只读、无写请求、不返回 token/Cookie；物理账号字段
-    掩码（仅末位/`****`）。既有公共类型/字段不变。
+    equity=现金+持仓市值（缺价则 `None`，不编造））、`list_mock_accounts()`（`GET /v1/mock/accounts`，
+    a_server M15 T2 契约 `{accounts:[{account,cash,positions_count,updated_at_ms}]}`，只读模拟账户/子账户
+    枚举）；`kind` serde 为 `"live"`/`"mock"`（对齐 console M52）；只读、无写请求、不返回 token/Cookie/raw；
+    物理账号字段掩码（仅末位/`****`）。既有公共类型/字段不变。
   - 测试：wiremock 覆盖 mock-only 写门零 HTTP、`submit_mock_order` 校验与请求体、`find_order` 404/200、
     `list_orders_query` 查询串、live/mock 视图（实盘/模拟标识与掩码）、`is_terminal`/`was_accepted`；
     既有默认行为与请求字节回归（`cargo test --locked --all-features`）。

@@ -1,6 +1,6 @@
 ---
 status: todo_ready
-tdd: false
+tdd: true
 ---
 
 # TODO-M8: broker-a 模拟盘执行 + 只读账户视图（typed client）
@@ -12,6 +12,9 @@ tdd: false
 > 执行者：`todo@broker_client`　验收：`plan@broker_client` / main
 > 租约：只改客户端本仓；**不碰 THS 实盘参数、不部署、不真钱、不联网、不用真实凭证**；不 bump 版本（0.5.0 归 M7）。
 > 只读 scoping：`docs/broker-a-mock-readonly-scoping.md`（plan 预写，todo 只读）。
+> 跨仓对齐（2026-12-22 12:20）：`stock_broker_a_server` M15（`docs/dca-mock-broker-a.md` +
+> `TODO-M15.md` T2 `GET /v1/mock/accounts`）、`ft_slicing` M44（经 `broker_client::AClient` mock 下单/查询/
+> 撤单/幂等）、`console` M52（只读账户/子账户视图，mode live/mock 显式标识）。
 
 ## 0. 边界
 
@@ -31,9 +34,12 @@ tdd: false
    - `AClient::find_order(&self, client_order_id: &str) -> Result<Option<Order>>`：`get_order` 返回
      `Error::NotFound` → `Ok(None)`；其它错误（`Transport`/`Timeout`/`Api` 非 404）原样 `Err`（**不得**
      把不确定当不存在）。
-   - `AClient::list_orders_query(&self, query: &ListOrdersQuery) -> Result<Cached<Vec<Order>>>`：
-     `GET /v1/orders?type=order` + 可选 `status` / `start`（epoch ms）/ `end`（epoch ms）；缺省字段不入
-     查询串；保留 `list_orders()` 现有行为。
+   - `AClient::list_order_records(&self, query: &ListOrdersQuery) -> Result<Vec<Order>>`（即原
+     `list_orders_query`；**本地订单记录**，含 mock 单）：`GET /v1/orders` + 可选 `status` / `start`
+     （epoch ms）/ `end`（epoch ms）；**不发 `type=order|trade`**（server 的 `type=order|trade` 是同花顺
+     实盘面板，**不含 mock 单**，见 a_server M15 `docs/dca-mock-broker-a.md` §1/§2）；server 以
+     `status`/`start`/`end` 任一存在走本地记录筛选（`created_at_ms >= start && <= end`）；无任何过滤时
+     传 `start=0` 以取全部本地记录；缺省字段不发；裸数组响应解析。保留 `list_orders()` 现有行为。
    - `Order` 辅助：`is_mock(&self) -> bool`（`mock==Some(true)`）、`is_terminal(&self) -> bool`（基于
      `OrderState`）、`was_accepted(&self) -> bool`（有 `status` 且非拒绝/失败；文档写清口径）。
 4. 只读账户视图（console 用；**只读、无写请求、脱敏**）：
@@ -46,10 +52,17 @@ tdd: false
      `GET /v1/account` + `GET /v1/positions` + `GET /v1/health`；`/v1/account` 或 `/v1/positions` 失败整体
      `Err`（fail-closed）；`/v1/health` 失败时账户数据仍返回，`halted=None`/`health_reason=None`；
      `masked_account_id` 仅末 4 位/`****`。
-   - `AClient::mock_account_view(&self, label: Option<&str>) -> Result<BrokerAAccountView>`：`kind=Mock`；
-     调 `GET /v1/mock/account?account=<label>`（空/None=默认账户，标签校验同 `mock_account_for`）；server
+   - `AClient::mock_account_view(&self, label: Option<&str>) -> Result<BrokerAAccountView>`：`kind=Mock`
+     （serde 字符串 `"mock"`；Live 为 `"live"`，对齐 console M52 `mode` 标签）；调
+     `GET /v1/mock/account?account=<label>`（空/None=默认账户，标签校验同 `mock_account_for`）；server
      不回显 `account`，客户端注入 `label`；`cash`/`positions`/`updated_at_ms`；`equity` 仅在可算时给出
      （缺价 → `None`，**不编造**）；无写请求。
+   - `AClient::list_mock_accounts(&self) -> Result<Vec<BrokerAMockAccountSummary>>`：`GET /v1/mock/accounts`
+     （a_server M15 T2 契约：`{"accounts":[{"account","cash","positions_count","updated_at_ms"}]}`，按
+     account 排序，未知字段进 `extra`）；只读枚举模拟账户（**子账户**视图供 console）；M15 T2 未上线前
+     仅 wiremock 断言请求路径/解析，不连真实 server。
+   - `live_account_view` 视图**不得携带** `/v1/account` 的 `raw` 字段（面板原文可能含资金账号，a_server M15
+     脱敏要求）；`BrokerAAccountView` 只取结构化字段 + 掩码。
    - 不新增/不改统一 `types::*` 公共字段与 `BrokerClient` trait 必需项；新类型放 `src/client/a/types.rs`，
      通过 `src/lib.rs` 在默认 feature 下导出。
 5. 测试（wiremock；不许联网/真实凭证）：mock-only 写门零 HTTP；`submit_mock_order` 参数校验与 wire 请求体；
@@ -82,6 +95,8 @@ tdd: false
   - `CHANGELOG.md`
 
 > 若需清单外文件（如 `Cargo.toml`、既有测试文件），先停下问 plan。`docs/evidence/M8.jsonl` 由 workflow 机器管理，不手写。
+- **测试命令**：`cargo test --locked --all-features`
+- **回归命令**：`cargo test --locked --all-features && cargo clippy --locked --all-targets --all-features -- -D warnings && cargo fmt --all -- --check`（`lane_merge` 合并后运行）
 
 ## 1. 任务
 
@@ -104,9 +119,9 @@ tdd: false
 
 - [ ] `find_order(&self, client_order_id: &str) -> Result<Option<Order>>`：`Error::NotFound` → `Ok(None)`；
       其它错误透传。
-- [ ] `ListOrdersQuery { status: Option<String>, start_ms: Option<u64>, end_ms: Option<u64> }` + `list_orders_query`：
-      query 参数 `type=order` + 可选 `status`/`start`/`end`（字段名以 server `OrdersQuery` 为准）；缺省不发送；
-      响应兼容裸数组与 `{data,...}` 包装。
+- [ ] `AClient::list_order_records(&self, query: &ListOrdersQuery) -> Result<Vec<Order>>`：本地记录查询
+      `GET /v1/orders` 带 `status`/`start`/`end`（**不发 `type`**）；无过滤时 `start=0`；字段名以 server
+      `OrdersQuery` 为准；缺省不发送；裸数组响应解析。`ListOrdersQuery{status,start_ms,end_ms}`。
 - [ ] `Order::{is_mock,is_terminal,was_accepted}` + 单元测试（含 `OrderState` 各态）。
 
 ### T4 — 只读账户视图
@@ -116,8 +131,10 @@ tdd: false
 - [ ] `live_account_view()`：`account` + `positions` + `health_info`；`kind=Live`；掩码 `account`；
       `halted`/`live_enabled`/`health_reason` 来自 `/v1/health`；`/v1/health` 失败时账户数据仍返回、健康字段
       `None`；账户/持仓失败必须 `Err`。
-- [ ] `mock_account_view(label)`：`mock_account_for`；`kind=Mock`；注入 `label`；`cash`/`positions`/`equity`
+- [ ] `mock_account_view(label)`：`mock_account_for`；`kind=Mock`（serde `"mock"`）；注入 `label`；`cash`/`positions`/`equity`
       （缺价 None）/`updated_at_ms`；无写请求。
+- [ ] `list_mock_accounts()`：`GET /v1/mock/accounts` → `Vec<BrokerAMockAccountSummary{account,cash,positions_count,updated_at_ms,extra}>`
+      （wiremock 解析 `{"accounts":[...]}`、空数组、未知字段进 extra、401 映射）。
 - [ ] 掩码口径：仅末 4 位，其余 `*`；空/短账号全 `*` 或 `None`；不输出原始完整账号、token、Cookie。
 - [ ] wiremock：live/mock 视图字段断言、`kind` 标识、掩码、健康失败降级、mock 404 → `Err`、默认账户 label
       为空时 `label=None`。
@@ -130,8 +147,12 @@ tdd: false
 
 ### T6 — 文档
 
-- [ ] `docs/a-client-api.md`：D165 mock 执行/重试幂等契约、`with_mock_only`、`submit_mock_order`、`find_order`、
-      `list_orders_query`、只读账户视图示例与掩码口径、server 无 mock 账户枚举端点的限制。
+- [ ] `docs/a-client-api.md`：D165 mock 执行/重试幂等契约（「已受理」= `GET /v1/orders/{id}` 有本地记录，
+      即使 Failed 也不重发；仅无记录/提交前网络失败 5min 后同 `client_order_id` 重试 1 次；跨日不补；mock
+      成交后撤单被 server 400 拒；`?type=order|trade` 是同花顺实盘面板不含 mock，回执/对账必须用
+      `get_order`/`list_order_records`）、`with_mock_only`、`submit_mock_order`、`find_order`、
+      `list_order_records`、`list_mock_accounts`（M15 T2）、只读账户视图示例与掩码口径、`raw` 不透传、
+      server 契约对齐注记（M15 T2 未上线前仅 wiremock）。
 - [ ] `README.md` 示例；`CHANGELOG.md` `[Unreleased]`；注记「0.5.0 未发布；M8 不改版本」。
 
 ## 验收标准
@@ -141,8 +162,8 @@ tdd: false
 - [ ] `cargo clippy --locked --all-targets --all-features -- -D warnings` exit 0
 - [ ] `cargo fmt --all -- --check` exit 0
 - [ ] wiremock 证明 mock-only 写门零 HTTP；`submit_mock_order` 请求体 `mock:true`/`dry_run:false`/`account` 正确
-- [ ] `find_order` 仅 404→None、其它错误透传；`list_orders_query` 查询串正确
-- [ ] `live_account_view`/`mock_account_view` 输出含 `kind`、掩码生效、无敏感字段、`equity` 缺价不编造
+- [ ] `find_order` 仅 404→None、其它错误透传；`list_order_records` 查询串只带 `status`/`start`/`end`（不发 `type`，无过滤传 `start=0`）
+- [ ] `live_account_view`/`mock_account_view` 输出含 `kind`（`"live"`/`"mock"`）、掩码生效、无敏感字段/无 `raw`、`equity` 缺价不编造；`list_mock_accounts` 解析 `{"accounts":[...]}` 并映射错误
 - [ ] 既有公共 API/默认行为/请求字节零变化；未改清单外文件（`scope_check` PASS）
 
 ## 4. 证据命令（`evidence_run(M8)`）
