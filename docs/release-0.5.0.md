@@ -1,7 +1,7 @@
 # broker_client 0.5.0 发布 Runbook / Checklist
 
 > 生成：2026-12-22（plan@broker_client，22:43–22:55 CST 实测）　状态：**发布准备完成；未 tag / 未 push / 未 publish**
-> 事实基准：canonical `release/v0.4.1` HEAD `339428ae`（merge lane `broker_client-M7-e0c5cc`），工作区干净
+> 事实基准：canonical `release/v0.4.1` HEAD `1f4cefd`（M9 docs 收尾 merge lane `broker_client-M9-43026a`；发布前核对 @ `339428ae`），工作区干净
 > 边界：`git tag` / `git push` / `cargo publish` / `cargo yank` **只能由用户执行**；agent 不执行，`main` 也不代执行。
 > commit 必须先 `commit_request` → 用户/main 批准 → 才能 `commit`。本仓库 `PLAN.md`/`TODO-*.md` 状态由 milestone 工具维护。
 
@@ -26,8 +26,8 @@
 | 测试 | `cargo test --locked --all-features` | exit 0：unit 205 + `a_mock_readonly` 36 + `ft_client` 15 + `ft_route_key` 9 + `unified` 16 passed，0 failed |
 | Clippy | `cargo clippy --locked --all-targets --all-features -- -D warnings` | exit 0 |
 | Fmt | `cargo fmt --all -- --check` | exit 0 |
-| 打包内容 | `cargo package --list --locked` | 59 个文件；不含 `.claude/`、`.mcp.json`、`.mpt-root`、`.mpt-lane.json`、`AGENTS.md`；无凭证/样例密钥（仅文档内合成占位 `synthetic-r12-token-001`） |
-| 发布演练 | `cargo publish --dry-run --locked` | exit 0；`Compiling broker_client v0.5.0` → `Uploading broker_client v0.5.0` → `warning: aborting upload due to dry run`（未上传） |
+| 打包内容 | `cargo package --list --locked` | 62 个文件（M9 合并后 @ `1f4cefd`：较 `339428ae` 的 59 个新增 `TODO-M9.md`、`docs/release-0.5.0.md`、`docs/evidence/M9.jsonl`）；不含 `.claude/`、`.mcp.json`、`.mpt-root`、`.mpt-lane.json`、`AGENTS.md`；无凭证/样例密钥（仅文档内合成占位 `synthetic-r12-token-001`） |
+| 发布演练 | `cargo publish --dry-run --locked` | exit 0；`Compiling broker_client v0.5.0` → `Uploading broker_client v0.5.0` → `warning: aborting upload due to dry run`（未上传）；M9 合并后 @ `1f4cefd` 复跑仍 exit 0、`cargo test --locked --all-features` 205+36+15+9+16 全过 |
 | crates.io 现状 | `curl -s -A 'trade-system-release-check' https://crates.io/api/v1/crates/broker_client` | `max_version = 0.4.2`（0.5.0 未发布） |
 | 远端 git 现状 | `git ls-remote --tags origin`、`git ls-remote origin refs/heads/release/v0.4.1` | tag 最新 `v0.4.2`（→ `52d90b5`，是当前 HEAD 祖先）；`origin/release/v0.4.1` = `3f8a15a`，本地 HEAD 领先 8 个提交且为其后代（可 fast-forward）；`origin/master` = `5c3e54e` 滞后 |
 | 发布环境 | `~/.cargo/credentials.toml`、`cargo --version`、`rustc --version` | 凭证文件存在；cargo/rustc `1.89.0`；`gh` 登录 `Ye-Yu-Mo`（见 `ft_slicing/docs/dependency-release-checklist.md` §6.0） |
@@ -44,7 +44,7 @@
    `examples/ft_loopback_check.rs`）；既有 `[0.5.0]` 条目与更早版本未改动。
 2. **`docs/a-client-api.md` 旧注记**（「0.4.2；0.5.0 未发布，M8 不改版本」）→ 已改为「0.5.0 新增；0.5.0 尚未发布」（本轮 plan 文档改动，随 M9 提交）。
 3. **无代码缺口**：M7/M8 验收项全绿；`cargo package --list` 与 `cargo publish --dry-run` 通过；无需改 `src/`、`tests/`、`Cargo.toml`、`Cargo.lock`。
-4. 非阻塞说明：打包内含 `PLAN.md`、`TODO-*.md`、`docs/evidence/*.jsonl`、`docs/agent-questions.md`（沿用 0.4.2 打包范围，无凭证）；根 workspace `Cargo.lock` 同时含 registry `0.4.2`（`ex_monitor`）与 path `0.5.0`（workspace 成员），属预期（见 §7）。
+4. 非阻塞说明：打包内含 `PLAN.md`、`TODO-*.md`、`docs/evidence/*.jsonl`、`docs/release-0.5.0.md`、`docs/agent-questions.md`（沿用 0.4.2 打包范围，无凭证）；根 workspace `Cargo.lock` 同时含 registry `0.4.2`（`ex_monitor`）与 path `0.5.0`（workspace 成员），属预期（见 §7）。
 
 ## 4. 权限与执行者
 

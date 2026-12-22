@@ -378,3 +378,14 @@
 - 验收标准：见 `TODO-M9.md` 验收标准。
 - 证据要求：`evidence_run(M9)` 记录 `TODO-M9.md` §4 命令。
 - 风险 / 回滚：纯文档；无代码/依赖/行为变化；回滚 = revert 本 M 提交。
+- **结果回填（2026-12-22）**：已验收/已提交/已合并（feature `4c615a9`；merge canonical `1f4cefd`，`release/v0.4.1`；
+  lane `broker_client-M9-43026a` released；`TODO-M9.md` 验收记录 + `docs/evidence/M9.jsonl` E1–E9）。
+  - 交付：`CHANGELOG.md [0.5.0]` Added 补 `client-ft` / `FtClient` 条目（纯新增 1 行，旧条目未动）；
+    `docs/release-0.5.0.md` 发布 runbook/checklist；`README.md` 0.5.0 内容修正为「M5/M6（client-ft / FtClient）、M7 与 M8」；
+    `docs/a-client-api.md` 旧注记修正（`92aef79`）。
+  - 合并后在 HEAD `1f4cefd` 复跑：`cargo test --locked --all-features` 205+36+15+9+16 全过、
+    `cargo package --list --locked` 62 文件（无 `.claude/.mcp/.mpt-*/AGENTS.md`）、
+    `cargo publish --dry-run --locked` exit 0（`aborting upload due to dry run`）。
+  - 发布边界不变：**未 tag / 未 push / 未 publish**；tag/push/`cargo publish`/`cargo yank` 由用户执行
+    （步骤见 `docs/release-0.5.0.md` §5）。下游 pin：`ft_slicing` 发布后第一批升 0.5.0（独立里程碑）；
+    `console` 无 crate pin；`ex_monitor` `"0.4"` 解析 crates.io 0.4.2（非必须）。
