@@ -1,5 +1,6 @@
 ---
-status: todo_ready
+sha: 2ebed52d02bb039c9c17a09adc81fb1e0f4ff92a
+status: accepted
 tdd: true
 ---
 
@@ -97,15 +98,15 @@ tdd: true
 
 ## 验收标准
 
-- [ ] `cargo test --locked --all-features` 全绿（含新增 route_key/幂等/错误映射用例）
-- [ ] `cargo test --locked` 全绿
-- [ ] `cargo clippy --locked --all-targets --all-features -- -D warnings` exit 0
-- [ ] `cargo fmt --all -- --check` exit 0
-- [ ] `submit_order_routed`：空 route_key/只读写门零 HTTP；请求发 `?route_key=` 不发 `account`；既有 `submit_order` 请求字节不变
-- [ ] `replayed:true` 与 409/422/403 错误映射测试通过
-- [ ] `Cargo.toml`/`Cargo.lock` 版本 0.5.0（仅 broker_client）；`CHANGELOG` `[0.5.0] - 2026-12-22` 含 M8+M7；无新依赖
-- [ ] `cargo package --list` 不含 `.claude/`、`.mcp.json`、`.mpt-root`、`.mpt-lane.json`；`cargo publish --dry-run` 成功（未真发）
-- [ ] 未改清单外文件（`scope_check` PASS）；未 tag/push/publish
+- [x] `cargo test --locked --all-features` 全绿（含新增 route_key/幂等/错误映射用例）
+- [x] `cargo test --locked` 全绿
+- [x] `cargo clippy --locked --all-targets --all-features -- -D warnings` exit 0
+- [x] `cargo fmt --all -- --check` exit 0
+- [x] `submit_order_routed`：空 route_key/只读写门零 HTTP；请求发 `?route_key=` 不发 `account`；既有 `submit_order` 请求字节不变
+- [x] `replayed:true` 与 409/422/403 错误映射测试通过
+- [x] `Cargo.toml`/`Cargo.lock` 版本 0.5.0（仅 broker_client）；`CHANGELOG` `[0.5.0] - 2026-12-22` 含 M8+M7；无新依赖
+- [x] `cargo package --list` 不含 `.claude/`、`.mcp.json`、`.mpt-root`、`.mpt-lane.json`；`cargo publish --dry-run` 成功（未真发）
+- [x] 未改清单外文件（`scope_check` PASS）；未 tag/push/publish
 
 ## 4. 证据命令（`evidence_run(M7)`）
 
@@ -130,3 +131,10 @@ git diff --stat c3604654..HEAD   # 核对影响文件
 - `todo@broker_client` 在 lane 实现 → `milestone_complete(M7)` → `plan@broker_client` 验收 →
   `commit_request(repo="broker_client", milestone="M7", ...)` → main/user 批准 → `commit`（不 push）。
 - 发布（tag/push/`cargo publish`）由用户执行；发布后 `ft_slicing` M44 等消费仓改 pin。
+
+## 验收记录
+
+- 2026-12-22T13:18:26.769Z **通过** by plan — head 2ebed52d (dirty)
+  - 依据: git diff --stat c3604654..HEAD (exit 0)
+  - 说明: plan 验收：verify E13-E19 全 exit 0（test all-features 205+、default 180、clippy、fmt、package --list 59 文件无敏感项、publish --dry-run abort 未真发）；submit_order_routed 实现/测试/文档/版本 0.5.0 符合 TODO-M7；tests/ft_route_key.rs 的 rustfmt-only 重基线已按 Q-broker_client-M7-001 选项 A 经 handoff_note 接受并写入 handoff 已接受变更。未 tag/push/publish。
+

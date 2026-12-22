@@ -16,9 +16,7 @@
 
 ---
 
-## [Unreleased]
-
-> `broker_client` 0.5.0 尚未发布；M8 不修改版本号与 `Cargo.toml`。
+## [0.5.0] - 2026-12-22
 
 ### Added
 
@@ -31,6 +29,14 @@
 - `AClient::list_mock_accounts()` + `BrokerAMockAccountSummary`：解析 `GET /v1/mock/accounts`（server M15 T2，未上线仅 wiremock）按 `account` 排序，未知字段留在 `extra`
 - 测试：`tests/a_mock_readonly.rs`（wiremock）覆盖 mock-only 写门零 HTTP、`submit_mock_order` 校验与请求体、`find_order` 404/500/传输错误、`list_orders_query` 查询串、`Order` 辅助、live/mock 账户视图与掩码、默认客户端写请求体逐字节回归
 - 文档：`docs/a-client-api.md` 增加 broker-a 模拟盘执行（D165 重试/幂等契约：提交前未受理失败 5min 后幂等重试 1 次、已受理不重发、跨日不补、mock 成交后不可撤单、server 同键回放含 `Failed`/跨账户 400）与只读账户视图章节；`README.md` 示例
+- `FtClient::submit_order_routed(route_key, &SubmitOrderRequest)`：`POST /v1/orders?route_key=<percent-encoded trimmed route_key>`，按 `route_key` 路由到唯一虚拟子账户，不发送 `account`（即使配置了默认账户）；空/空白 `route_key` 与只读写门下 `dry_run=false` 均在发送 HTTP 前返回 `Error::InvalidRequest`（零 HTTP），`dry_run=true` 始终允许，真实写入需 `with_allow_writes(true)`；响应解析 `replayed: true` 幂等回放并保留 `result`/`extra` 未知字段；`422 route_error` / `limit_exceeded`、`409 idempotency_conflict`、`403 write_not_approved` 映射为 `Error::Api`，非 JSON 非 2xx 保留 `Error::Http`；既有 `submit_order(account, ..)`、`cancel_order` 签名、行为与请求字节不变
+- 测试：`tests/ft_route_key.rs`（wiremock）覆盖 `submit_order_routed` 路径/查询串/请求体、空 `route_key` 与写门零 HTTP、`dry_run=true` 默认客户端可调、`with_allow_writes(true)` 真实提交、`replayed:true` 解析、上述错误映射，以及既有 account 提交请求体逐字节回归
+
+### Changed
+
+- 版本号升至 `0.5.0`（`Cargo.toml` / `Cargo.lock`，仅 `broker_client` 本包版本；不新增依赖）
+- 文档：`docs/ft-client-api.md` 方法路由表新增 `submit_order_routed`，错误处理表补充 `replayed` 幂等回放语义与 `route_error`/`limit_exceeded`/409/403 说明；`README.md` 增加 routed 提交简短示例
+- 发布准备（本地完成，未打 tag / 未 push / 未 `cargo publish`）：`cargo test --locked --all-features`、`cargo test --locked`、clippy、fmt、`cargo package --list --allow-dirty`、`cargo publish --dry-run --locked --allow-dirty` 检查通过
 
 ---
 
