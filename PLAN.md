@@ -1,6 +1,6 @@
 # PLAN: broker_client — A/TW 客户端契约对齐
 
-> 版本：v0.4.x → v0.5.0（规划中）　日期：2026-12-17　作者：plan@broker_client
+> 版本：v0.4.x → v0.5.0（0.5.0 发布准备完成，待用户 tag/publish）　日期：2026-12-22　作者：plan@broker_client
 > 程序阶段：P1　状态：active
 > 契约：`broker-http-v1` @ `stock_broker_a_server@v0.4.1`（pinned_sha 4abff1f；v0.4.2 未打 tag，pin 由 main/user 决定）
 > TW 事实基准：`stock_broker_tw_server@v0.1.10`
@@ -46,6 +46,7 @@
 | M6 | R12 跨服务 loopback 联调（`FtClient` ↔ `stock_broker_ft_server` M8/M13 HTTP 服务端） | 新增 `examples/ft_loopback_check.rs`（feature `client-ft`），对 `stock_broker_ft_server` 的 `examples/r12_loopback_server.rs` 本地 loopback 校验 health/accounts/account/positions/list_orders/get_order、dry_run 提交（result=SUBMIT_OUTCOME_UNSPECIFIED/dry_run/dry_run/0/0/CURRENCY_CNY）、401 `auth_error`、403 `write_not_approved` 映射与默认只读写门；合成样本 sim-alpha / C-R12-001 / 515220.XSHG BUY 100@1.204 / cash 5000 CNY；文档 + 本地联调证据 | 见 `TODO-M6.md` §3；**已验收/已提交**（feature `404ccfe`；merge `8d4ff98`；E8 E2E 16/16 PASS；E9–E14 全绿） | M5 已提交（2d8943e）；`stock_broker_ft_server` M8/M13/M14/M15 已提交（未部署）；main 2026-12-17 R12 任务；无新依赖/不联网/无真实凭证 |
 | M7 | `FtClient` 补全（`route_key` 提交 + 幂等回放/错误映射）+ 0.5.0 发布准备 | `FtClient::submit_order_routed(route_key, request)`（`POST /v1/orders?route_key=`，同一写门/零 HTTP 校验，422 `route_error`/`limit_exceeded`、409、403、`replayed` 映射）；幂等回放/错误语义测试与 `docs/ft-client-api.md`/`README` 更新；`Cargo.toml`/`Cargo.lock` **0.5.0**、`CHANGELOG` `[Unreleased]`→`[0.5.0] - 2026-12-22`、`cargo package --list`、`cargo publish --dry-run` 全通过（不真 publish/tag/push） | 见 `TODO-M7.md` 验收标准 | M6 已验收/提交（014bbac/3f8a15a）；M8 已合并（c3604654）；**0.5.0 含 M8 A 侧新增**，供 `ft_slicing` M44 / console M52 消费（当前 `ft_slicing` pin 0.4.2，发布后由消费仓改 pin）；`trades` 不做（ft_server 无 `/v1/trades`）；ft_server 只读子账户 API 契约待定（另 M） |
 | M8 | broker-a 模拟盘执行 + 只读账户视图（typed client；D165/Q-root-113=A + Q-root-114=A） | 仅客户端、非破坏增量：`AClient` mock-only 安全模式（`with_mock_only` 默认关，开启后拒绝任何 `mock!=Some(true)` 写请求且零 HTTP）+ `submit_mock_order` typed 便捷入口（校验 client_order_id/account 字符集/价格数量）；幂等查询 `find_order`（404→None）+ `list_orders_query`（status/start/end 过滤；本地记录，不发 `type`）+ `list_mock_accounts`（`GET /v1/mock/accounts`，M15 T2 契约）；只读账户视图 `BrokerAAccountKind::{Live,Mock}` + `BrokerAAccountView`（显式实盘/模拟标识、账户名/掩码、现金/持仓、健康与 halted/live_enabled、as_of；不暴露 token/Cookie/raw/敏感物理账号）；wiremock 契约测试 + 文档 | 见 `TODO-M8.md` 验收标准；**已验收/已提交/已合并**（feature `de87dc21`；merge `c3604654`；TDD red→green→verify 全绿 E1–E9；lane released） | D165（root `4a37d86` Q-root-113=A 定投拆单 broker-a 模拟盘；Q-root-114=A console 只读展示 broker-a 模拟盘/实盘）；server 契约 `stock_broker_a_server` docs/api.md + M15 `docs/dca-mock-broker-a.md`；不碰 THS 实盘参数、不部署、不真钱 |
+| M9 | 0.5.0 发布收尾（docs-only：发布 runbook + CHANGELOG 补 `client-ft`/`FtClient` + 文档一致性） | `docs/release-0.5.0.md` 发布 checklist/runbook（预检结果、用户步骤、权限、yank 回滚、下游 pin 顺序）；`CHANGELOG.md` `[0.5.0]` 补 `client-ft`/`FtClient` 新增条目；`docs/a-client-api.md` 旧注记修正 | 见 `TODO-M9.md` 验收标准 | M7 已合并（`339428ae`）；`docs/release-0.5.0.md` §3 缺口清单 |
 
 ## 6. 里程碑详情
 
@@ -345,3 +346,35 @@
 - 交付物：见 `TODO-M7.md` §1（T1–T4）。
 - 验收标准：见 `TODO-M7.md` 验收标准。
 - 风险 / 回滚：增量方法 + 版本/文档；默认路径零行为变化；回滚 = revert 本 M 提交（0.5.0 发布前）。
+- **结果回填（2026-12-22）**：已验收/已提交/已合并（feature `02c7981`；merge canonical `339428ae`，`release/v0.4.1`；
+  lane `broker_client-M7-e0c5cc`；`TODO-M7.md` 验收记录在 `docs/evidence/M7.jsonl`）。
+  - 交付：`FtClient::submit_order_routed`（`route_key` + 幂等回放/错误映射）；`Cargo.toml`/`Cargo.lock` = `0.5.0`；
+    `CHANGELOG.md` `[0.5.0] - 2026-12-22`（含 M8 + M7）；`docs/ft-client-api.md`/`README.md` 发布准备注记；
+    `tests/ft_route_key.rs`。
+  - 合并后复核（2026-12-22 22:43–22:55 CST，plan@broker_client）：`cargo test --locked --all-features` 205+36+15+9+16
+    全过、clippy `-D warnings`、fmt `--check`、`cargo package --list --locked`（59 文件，无 `.claude/.mcp/.mpt-*/AGENTS.md`）、
+    `cargo publish --dry-run --locked`（aborting upload due to dry run）均 exit 0；crates.io `max_version = 0.4.2`；
+    tag 最新 `v0.4.2`；`origin/release/v0.4.1 = 3f8a15a`（HEAD 领先 8 提交，可 fast-forward）。
+  - 发布约束不变：**未 tag / 未 push / 未 publish**；tag/push/`cargo publish`/`cargo yank` 只能由用户执行，
+    agent 与 main 都不代执行。发布 checklist/runbook 见 `docs/release-0.5.0.md`。
+  - 缺口：`CHANGELOG.md` `[0.5.0]` 未写 `client-ft` / `FtClient`（M5/M6 新增）条目 → 转 M9 docs-only 补齐；
+    下游 pin：`ft_slicing` 0.4.2 发布后第一批升 0.5.0；`ex_monitor` `"0.4"` 实测解析 crates.io 0.4.2（非必须）。
+
+### M9 — 0.5.0 发布收尾（docs-only：发布 runbook + CHANGELOG 补 `client-ft`/`FtClient` + 文档一致性）
+
+- 背景：M7 已合并并完成 0.5.0 发布准备（`339428ae`，未 tag/publish）；用户 2026-12-22 22:43 催 0.5.0 发布准备。
+  plan 复核发现 `CHANGELOG.md` `[0.5.0]` 只写了 `FtClient::submit_order_routed`，缺 M5/M6 随 0.5.0 首次发布的
+  `client-ft` feature 与 `FtClient` 既有方法条目；plan 无 `CHANGELOG.md` 写 ACL，立 docs-only 里程碑由 todo 补录。
+- 目标：
+  1. 落盘 `docs/release-0.5.0.md`（发布范围、实测核对表、缺口、权限、用户命令、yank 回滚、下游 pin 升级顺序）。
+  2. `docs/a-client-api.md` 旧注记修正为「M8 新增，随 0.5.0 首次发布；尚未发布」。
+  3. `CHANGELOG.md` `[0.5.0] - 2026-12-22` Added 补 `client-ft` feature（默认关闭）与 `FtClient` 只读/写门方法、
+     `tests/ft_client.rs`、`examples/ft_loopback_check.rs`；不改更早版本条目。
+  4. 核对 `README.md` / `docs/ft-client-api.md` / `docs/a-client-api.md` / `docs/release-0.5.0.md` 的 0.5.0 状态注记一致。
+- 范围边界：docs-only；不改 `src/`、`tests/`、`Cargo.toml`、`Cargo.lock`；不 tag/push/publish；不部署；
+  不改 `ft_slicing` / `ex_monitor` / 其它仓（下游 pin 由各仓在发布后自行立里程碑）。
+- 非目标：真发布；发布后回填（发布完成后的另一次 docs 动作）；下游 pin 改动。
+- 交付物：见 `TODO-M9.md` §1。
+- 验收标准：见 `TODO-M9.md` 验收标准。
+- 证据要求：`evidence_run(M9)` 记录 `TODO-M9.md` §4 命令。
+- 风险 / 回滚：纯文档；无代码/依赖/行为变化；回滚 = revert 本 M 提交。
