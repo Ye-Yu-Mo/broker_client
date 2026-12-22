@@ -1,5 +1,6 @@
 ---
-status: todo_ready
+sha: b1594be0e5b12e40a8bbe6f47a9f69379f24e63d
+status: accepted
 tdd: true
 ---
 

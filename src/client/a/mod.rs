@@ -21,6 +21,7 @@ pub use types::*;
 #[derive(Debug, Clone)]
 pub struct AClient {
     http: HttpClient,
+    mock_only: bool,
 }
 
 impl AClient {
@@ -28,7 +29,25 @@ impl AClient {
     pub fn new(config: ClientConfig) -> Self {
         Self {
             http: HttpClient::new(config),
+            mock_only: false,
         }
+    }
+
+    /// Enables a fail-closed mock-only write gate (default `false`).
+    ///
+    /// When enabled, `submit_order` rejects any request that is not
+    /// `mock == true` with [`crate::Error::InvalidRequest`] before any HTTP,
+    /// and `cancel_order` / `replace_order` are always rejected (mock fills are
+    /// terminal on the server). With the default `false`, every existing write
+    /// behaves and serializes byte-for-byte as before.
+    pub fn with_mock_only(mut self, enabled: bool) -> Self {
+        self.mock_only = enabled;
+        self
+    }
+
+    /// Returns whether the mock-only write gate is enabled.
+    pub fn is_mock_only(&self) -> bool {
+        self.mock_only
     }
 
     /// Returns a reference to the current configuration.
@@ -101,10 +120,55 @@ impl AClient {
             .await
     }
 
+    /// Calls `GET /v1/orders` for local order records with optional
+    /// `status` / `start` / `end` filters (epoch ms).
+    ///
+    /// Never sends `type=order|trade`: that query reads the THS live panel,
+    /// which does not contain mock orders. When every filter is `None`,
+    /// `start=0` is sent so the server takes the local-record branch.
+    pub async fn list_orders_query(&self, query: &ListOrdersQuery) -> Result<Cached<Vec<Order>>> {
+        let status = query.status.as_deref();
+        let start = query.start_ms.map(|value| value.to_string());
+        let end = query.end_ms.map(|value| value.to_string());
+        let start = if status.is_none() && start.is_none() && end.is_none() {
+            Some("0".to_owned())
+        } else {
+            start
+        };
+
+        let mut params: Vec<(&str, &str)> = Vec::new();
+        if let Some(status) = status {
+            params.push(("status", status));
+        }
+        if let Some(start) = start.as_deref() {
+            params.push(("start", start));
+        }
+        if let Some(end) = end.as_deref() {
+            params.push(("end", end));
+        }
+        self.a_get_with_query("/v1/orders", &params).await
+    }
+
     /// Calls `GET /v1/orders/{client_order_id}`.
     pub async fn get_order(&self, client_order_id: &str) -> Result<Cached<Order>> {
         let path = format!("/v1/orders/{}", encode_path_segment(client_order_id));
         self.a_get(&path).await
+    }
+
+    /// Looks up a local order record by `client_order_id`.
+    ///
+    /// Only a 404 response maps to `Ok(None)`. Transport, timeout, decode, and
+    /// non-404 API errors are returned unchanged so an uncertain lookup is
+    /// never mistaken for "not found" (and never triggers a duplicate resend).
+    pub async fn find_order(&self, client_order_id: &str) -> Result<Option<Order>> {
+        match self.get_order(client_order_id).await {
+            Ok(cached) => Ok(Some(cached.data)),
+            Err(crate::Error::Api {
+                status: Some(404), ..
+            })
+            | Err(crate::Error::Http { status: 404, .. }) => Ok(None),
+            Err(err) => Err(err),
+        }
     }
 
     /// Calls `GET /v1/health` and returns the parsed health JSON.
@@ -153,19 +217,84 @@ impl AClient {
     ///
     /// `mock` and `dry_run` are mutually exclusive; the server rejects that
     /// combination with `400`, so it is rejected here without a round trip.
+    /// When the client was built with [`Self::with_mock_only(true)`], any
+    /// non-mock request is rejected with [`crate::Error::InvalidRequest`]
+    /// before any HTTP request is sent.
     pub async fn submit_order(&self, request: &OrderRequest) -> Result<Order> {
         if request.mock && request.dry_run {
             return Err(crate::Error::InvalidRequest(
                 "mock 与 dry_run 不能同时启用".to_owned(),
             ));
         }
+        if self.mock_only && !request.mock {
+            return Err(crate::Error::InvalidRequest(
+                "mock-only client rejects non-mock submit_order".to_owned(),
+            ));
+        }
         self.a_post("/v1/orders", request).await
+    }
+
+    /// Submits a mock order (`mock = true`, `dry_run = false`) to
+    /// `POST /v1/orders`.
+    ///
+    /// Validates `client_order_id` and `symbol` are non-empty (after trim),
+    /// `price` is finite and positive, `quantity` is positive, `dry_run` is
+    /// `false`, and the optional `account` label matches
+    /// `[A-Za-z0-9_-]{1,32}` (an empty label means the default account and is
+    /// omitted from the request). The input `request` is not trusted for
+    /// `mock` / `dry_run` / `account`: those are always overwritten.
+    pub async fn submit_mock_order(
+        &self,
+        account: Option<&str>,
+        request: &OrderRequest,
+    ) -> Result<Order> {
+        let account = match account {
+            Some(raw) => validate_mock_account_label(raw)?,
+            None => None,
+        };
+        if request.client_order_id.trim().is_empty() {
+            return Err(crate::Error::InvalidRequest(
+                "client_order_id must not be empty".to_owned(),
+            ));
+        }
+        if request.symbol.trim().is_empty() {
+            return Err(crate::Error::InvalidRequest(
+                "symbol must not be empty".to_owned(),
+            ));
+        }
+        if request.dry_run {
+            return Err(crate::Error::InvalidRequest(
+                "submit_mock_order does not allow dry_run=true".to_owned(),
+            ));
+        }
+        if !request.price.is_finite() || request.price <= 0.0 {
+            return Err(crate::Error::InvalidRequest(
+                "price must be a finite positive number".to_owned(),
+            ));
+        }
+        if request.quantity <= 0 {
+            return Err(crate::Error::InvalidRequest(
+                "quantity must be positive".to_owned(),
+            ));
+        }
+
+        let mut request = request.clone();
+        request.mock = true;
+        request.dry_run = false;
+        request.account = account;
+        self.a_post("/v1/orders", &request).await
     }
 
     /// Calls `POST /v1/orders/{client_order_id}/cancel`.
     ///
-    /// `reason` is optional.
+    /// `reason` is optional. A mock-only client rejects all cancels with
+    /// [`crate::Error::InvalidRequest`] before any HTTP.
     pub async fn cancel_order(&self, client_order_id: &str, reason: Option<&str>) -> Result<Order> {
+        if self.mock_only {
+            return Err(crate::Error::InvalidRequest(
+                "mock-only client rejects cancel_order".to_owned(),
+            ));
+        }
         let path = format!("/v1/orders/{}/cancel", encode_path_segment(client_order_id));
         let body = CancelRequest {
             reason: reason.map(str::to_owned),
@@ -176,11 +305,18 @@ impl AClient {
     /// Calls `POST /v1/orders/{client_order_id}/replace`.
     ///
     /// The request must set at least one of `new_price` / `new_quantity`.
+    /// A mock-only client rejects all replaces with
+    /// [`crate::Error::InvalidRequest`] before any HTTP.
     pub async fn replace_order(
         &self,
         client_order_id: &str,
         request: &ReplaceRequest,
     ) -> Result<Order> {
+        if self.mock_only {
+            return Err(crate::Error::InvalidRequest(
+                "mock-only client rejects replace_order".to_owned(),
+            ));
+        }
         request.validate()?;
         let path = format!(
             "/v1/orders/{}/replace",
@@ -246,6 +382,120 @@ impl AClient {
         self.a_post("/v1/mock/init_account", request).await
     }
 
+    /// Calls `GET /v1/mock/accounts` and returns the server-side mock account
+    /// summaries sorted by account name.
+    ///
+    /// Read-only enumeration (server M15 T2; not yet deployed on live servers —
+    /// a missing endpoint surfaces as [`crate::Error::Api`] with status 404).
+    pub async fn list_mock_accounts(&self) -> Result<Vec<BrokerAMockAccountSummary>> {
+        let response: MockAccountsResponse = self.a_get("/v1/mock/accounts").await?;
+        let mut accounts = response.accounts;
+        accounts.sort_by(|a, b| {
+            a.account
+                .as_deref()
+                .unwrap_or("")
+                .cmp(b.account.as_deref().unwrap_or(""))
+        });
+        Ok(accounts)
+    }
+
+    // ------------------------------------------------------------------
+    // Read-only account views (console; masked, no writes)
+    // ------------------------------------------------------------------
+
+    /// Reads the real account, positions, and health into one masked
+    /// [`BrokerAAccountView`] (`kind = Live`).
+    ///
+    /// Issues only `GET /v1/account`, `GET /v1/positions`, and
+    /// `GET /v1/health`. A failure of `/v1/account` or `/v1/positions` fails
+    /// the whole view (fail-closed). A failed `/v1/health` still returns the
+    /// account data with `halted` / `live_enabled` / `health_reason` = `None`.
+    /// The raw account id is masked to its last four characters and raw panel
+    /// payloads (`raw`) are never copied into the view.
+    pub async fn live_account_view(&self) -> Result<BrokerAAccountView> {
+        let account = self.account().await?;
+        let positions = self.positions().await?;
+        let health = self.health_info().await.ok();
+
+        let as_of = account.cached_at.clone();
+        let funds = account.data;
+        let masked_account_id = funds.account.as_deref().and_then(mask_account_id);
+        let position_views = positions.data.into_iter().map(position_view_from).collect();
+        let halted = health
+            .as_ref()
+            .and_then(|health| health.panic.as_ref())
+            .and_then(|panic| panic.get("panicked"))
+            .and_then(Value::as_bool);
+        let live_enabled = health.as_ref().and_then(|health| health.live_enabled);
+        let health_reason = health.as_ref().and_then(|health| health.reason.clone());
+        let updated_at_ms = health
+            .as_ref()
+            .and_then(|health| health.timestamp_ms)
+            .and_then(|value| u64::try_from(value).ok());
+
+        Ok(BrokerAAccountView {
+            kind: BrokerAAccountKind::Live,
+            label: None,
+            masked_account_id,
+            cash: funds.cash,
+            equity: funds.total_asset,
+            positions: position_views,
+            updated_at_ms,
+            as_of,
+            halted,
+            live_enabled,
+            health_reason,
+        })
+    }
+
+    /// Reads one server-side mock book into a masked [`BrokerAAccountView`]
+    /// (`kind = Mock`).
+    ///
+    /// `label` is validated with the same `[A-Za-z0-9_-]{1,32}` rule as
+    /// [`Self::mock_account_for`] before any HTTP; `None` or an empty label
+    /// reads the default book and yields `label = None`. Only
+    /// `GET /v1/mock/account` is called (single read, no writes). The server
+    /// does not echo the account name, so the validated `label` is injected.
+    /// `equity` stays `None` because the mock book carries no prices — it is
+    /// never fabricated. A 404 propagates as [`crate::Error::Api`].
+    pub async fn mock_account_view(&self, label: Option<&str>) -> Result<BrokerAAccountView> {
+        let label = match label {
+            Some(raw) => validate_mock_account_label(raw)?,
+            None => None,
+        };
+        let account = match label.as_deref() {
+            Some(name) => self.mock_account_for(name).await?,
+            None => self.mock_account().await?,
+        };
+        let positions = account
+            .positions
+            .iter()
+            .map(|position| PositionView {
+                symbol: Some(position.symbol.clone()),
+                name: None,
+                quantity: Some(position.quantity),
+                available: Some(position.available_quantity),
+                cost: Some(position.average_cost),
+                last_price: None,
+                market_value: None,
+            })
+            .collect();
+
+        Ok(BrokerAAccountView {
+            kind: BrokerAAccountKind::Mock,
+            label,
+            masked_account_id: None,
+            cash: Some(account.cash),
+            equity: None,
+            positions,
+            updated_at_ms: Some(account.updated_at_ms),
+            as_of: None,
+            halted: None,
+            live_enabled: None,
+            health_reason: None,
+        })
+    }
+
     // ------------------------------------------------------------------
     // WebSocket (feature `ws`)
     // ------------------------------------------------------------------
@@ -266,6 +516,56 @@ impl AClient {
 impl Default for AClient {
     fn default() -> Self {
         Self::new(ClientConfig::a_default())
+    }
+}
+
+/// Validates an optional mock account label (`[A-Za-z0-9_-]{1,32}`).
+///
+/// Returns `Ok(None)` for `None` or a blank label (default server account).
+fn validate_mock_account_label(raw: &str) -> Result<Option<String>> {
+    let label = raw.trim();
+    if label.is_empty() {
+        return Ok(None);
+    }
+    let valid = label.len() <= 32
+        && label
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if !valid {
+        return Err(crate::Error::InvalidRequest(format!(
+            "invalid mock account name: {label:?}"
+        )));
+    }
+    Ok(Some(label.to_owned()))
+}
+
+/// Masks an account id to its last four characters.
+///
+/// Empty ids return `None`; ids of four or fewer characters become all `*`.
+/// The raw id is never retained.
+fn mask_account_id(raw: &str) -> Option<String> {
+    if raw.is_empty() {
+        return None;
+    }
+    let chars: Vec<char> = raw.chars().collect();
+    if chars.len() <= 4 {
+        return Some("*".repeat(chars.len()));
+    }
+    let hidden = "*".repeat(chars.len() - 4);
+    let visible: String = chars[chars.len() - 4..].iter().collect();
+    Some(format!("{hidden}{visible}"))
+}
+
+/// Projects a live position onto the masked [`PositionView`], dropping `raw`.
+fn position_view_from(position: Position) -> PositionView {
+    PositionView {
+        symbol: position.symbol,
+        name: position.name,
+        quantity: position.quantity,
+        available: position.available_quantity,
+        cost: position.cost_price,
+        last_price: position.last_price,
+        market_value: position.market_value,
     }
 }
 

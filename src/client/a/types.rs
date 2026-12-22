@@ -338,6 +338,61 @@ pub enum OrderState {
 }
 
 impl Order {
+    /// Returns `true` only when the server explicitly marked this record as a
+    /// mock order (`mock == Some(true)`).
+    ///
+    /// Real and dry-run responses carry `mock = false` or omit the field, so
+    /// `None` and `Some(false)` both return `false`.
+    pub fn is_mock(&self) -> bool {
+        self.mock == Some(true)
+    }
+
+    /// Returns `true` when the order has reached a terminal
+    /// [`OrderState`].
+    ///
+    /// Terminal states are [`OrderState::Filled`] (wire `Confirmed` / panel
+    /// `已成`), [`OrderState::Cancelled`], [`OrderState::Void`],
+    /// [`OrderState::Rejected`], and [`OrderState::Failed`]. Working states
+    /// (`Pending`, `Filling`, `Working`, `PartiallyFilled`, `PendingCancel`)
+    /// and [`OrderState::NeedManualReview`] are not terminal. Unknown, missing,
+    /// or empty statuses return `false`.
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self.state(),
+            Some(
+                OrderState::Filled
+                    | OrderState::Cancelled
+                    | OrderState::Void
+                    | OrderState::Rejected
+                    | OrderState::Failed
+            )
+        )
+    }
+
+    /// Returns `true` when the server accepted the order: a non-empty `status`
+    /// is present and the semantic state is neither [`OrderState::Rejected`]
+    /// nor [`OrderState::Failed`].
+    ///
+    /// This is the acceptance check used before deciding whether an idempotent
+    /// retry may resend a submission: an accepted record (including one that
+    /// was later filled or cancelled) must never be resubmitted, while missing
+    /// status (no record yet) or a rejected/failed record is not accepted.
+    /// Unknown non-empty status strings are treated as accepted because the
+    /// server did record a status for them.
+    pub fn was_accepted(&self) -> bool {
+        let has_status = self
+            .status
+            .as_deref()
+            .is_some_and(|status| !status.trim().is_empty());
+        if !has_status {
+            return false;
+        }
+        !matches!(
+            self.state(),
+            Some(OrderState::Rejected | OrderState::Failed)
+        )
+    }
+
     /// Classifies the raw `status` text into a semantic state.
     ///
     /// Accepts both the English enum used by local order records (case- and
@@ -963,6 +1018,124 @@ pub struct InitMockAccountRequest {
     /// `true` overwrites an already initialized account.
     #[serde(default)]
     pub reset: bool,
+}
+
+/// Filter for [`crate::AClient::list_orders_query`].
+///
+/// All fields are optional. When every field is `None`, the client sends
+/// `start=0` so the server takes its local-record branch (the server only
+/// serves local records when at least one of `status`/`start`/`end` is
+/// present). The client never sends `type=order|trade` here: those query the
+/// THS live panel, which does not contain mock orders.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ListOrdersQuery {
+    /// Status filter passed verbatim to the server (the server falls back to
+    /// "no status filter" for unknown values).
+    pub status: Option<String>,
+    /// Inclusive lower bound on creation time (epoch milliseconds) → `start`.
+    pub start_ms: Option<u64>,
+    /// Inclusive upper bound on creation time (epoch milliseconds) → `end`.
+    pub end_ms: Option<u64>,
+}
+
+/// Whether a read-only account view describes the real broker account or a
+/// server-side mock account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BrokerAAccountKind {
+    /// Real 同花顺 account (`GET /v1/account` + `/v1/positions` + `/v1/health`).
+    Live,
+    /// Isolated server-side mock account (`GET /v1/mock/account`).
+    Mock,
+}
+
+/// Masked position row for [`BrokerAAccountView`].
+///
+/// No raw panel payload or credentials are carried; every field is optional so
+/// missing wire values stay `None` instead of being fabricated.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct PositionView {
+    /// Stock symbol/code.
+    pub symbol: Option<String>,
+    /// Stock name.
+    pub name: Option<String>,
+    /// Total held quantity.
+    pub quantity: Option<f64>,
+    /// Tradable/available quantity.
+    pub available: Option<f64>,
+    /// Average cost price.
+    pub cost: Option<f64>,
+    /// Last/current price when the source provides one.
+    pub last_price: Option<f64>,
+    /// Market value when the source provides one.
+    pub market_value: Option<f64>,
+}
+
+/// Read-only, masked account snapshot for console display.
+///
+/// `kind` explicitly marks live vs mock because the A server does not add a
+/// mode field to its responses. The raw account/panel payloads (`raw`,
+/// tokens, cookies) are never copied in; the live account id is masked to its
+/// last four characters. The mock account endpoint does not echo the account
+/// name, so the client injects the requested `label`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BrokerAAccountView {
+    /// Explicit live/mock marker.
+    pub kind: BrokerAAccountKind,
+    /// Requested mock account label (mock views only; `None` for live or the
+    /// default unnamed mock book).
+    pub label: Option<String>,
+    /// Live account id masked to its last four characters; `None` for mock
+    /// views or when the server omitted the account id.
+    pub masked_account_id: Option<String>,
+    /// Available cash.
+    pub cash: Option<f64>,
+    /// Total equity; `None` when it cannot be computed (for example a mock
+    /// book with no prices) — never fabricated.
+    pub equity: Option<f64>,
+    /// Positions with raw payloads stripped.
+    pub positions: Vec<PositionView>,
+    /// Last update time (epoch milliseconds), when known.
+    pub updated_at_ms: Option<u64>,
+    /// Snapshot timestamp/cache marker, when the server provided one.
+    pub as_of: Option<String>,
+    /// Whether the server is halted (panic circuit breaker); live views only.
+    pub halted: Option<bool>,
+    /// Whether live trading is enabled on the server; live views only.
+    pub live_enabled: Option<bool>,
+    /// Server health `reason`; live views only. Used to distinguish e.g.
+    /// `ax_probe_timeout` from `ths_offline`.
+    pub health_reason: Option<String>,
+}
+
+/// One row of `GET /v1/mock/accounts` (server M15 T2 enumeration endpoint).
+///
+/// Unknown fields are preserved in [`Self::extra`].
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct BrokerAMockAccountSummary {
+    /// Mock account name.
+    #[serde(default)]
+    pub account: Option<String>,
+    /// Simulated cash.
+    #[serde(default)]
+    pub cash: Option<f64>,
+    /// Number of simulated positions held.
+    #[serde(default)]
+    pub positions_count: Option<u32>,
+    /// Last update time (epoch milliseconds).
+    #[serde(default)]
+    pub updated_at_ms: Option<u64>,
+    /// Unknown response fields.
+    #[serde(default, flatten)]
+    pub extra: Value,
+}
+
+/// Response wrapper for `GET /v1/mock/accounts`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub(crate) struct MockAccountsResponse {
+    #[serde(default)]
+    pub accounts: Vec<BrokerAMockAccountSummary>,
 }
 
 /// WebSocket events pushed by the A-share server.
