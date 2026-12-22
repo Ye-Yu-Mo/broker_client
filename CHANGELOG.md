@@ -20,6 +20,7 @@
 
 ### Added
 
+- 新 feature `client-ft`（默认关闭，默认构建不含）：`ClientConfig::ft_default()`、`FtClient`（`health` / `accounts` / `account_for` / `positions_for` / `list_orders` / `get_order` / `submit_order` / `cancel_order`；默认只读 `allow_writes=false`，`with_allow_writes(bool)` 显式打开写入，`with_default_account`；实现 `BrokerClient` 兼容层）；测试 `tests/ft_client.rs`、示例 `examples/ft_loopback_check.rs`（R12 本地 loopback，见 `docs/r12-loopback.md`）
 - A 客户端 `AClient::with_mock_only(bool)`（builder，默认 `false`；`is_mock_only()`）：开启后 `submit_order` 拒绝非 `mock=true` 请求、`cancel_order` / `replace_order` 一律 fail-closed 返回 `Error::InvalidRequest`，**零 HTTP**；默认关闭时既有写接口行为与请求体逐字节不变
 - `AClient::submit_mock_order(account, &OrderRequest)`：校验 `client_order_id`/`symbol` 非空、`price`/`quantity` 有效、`dry_run != true`、`account` 字符集 `[A-Za-z0-9_-]{1,32}`，强制 `mock=true`/`dry_run=false` 并设置 `account` 后 POST `/v1/orders`
 - `AClient::find_order(client_order_id) -> Result<Option<Order>>`：仅 404（`Error::Api` 或 `Error::Http`）→ `Ok(None)`，业务/传输错误透传
