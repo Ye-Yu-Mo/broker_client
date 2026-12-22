@@ -44,7 +44,8 @@
 | M4 | 0.4.2 发布准备（版本 / CHANGELOG / 打包检查） | `Cargo.toml`/`Cargo.lock` 版本 **0.4.2**；`CHANGELOG` `[Unreleased]` → `[0.4.2] - 2026-12-16`；纳入未跟踪的 `docs/agent-questions.md`；`cargo test --locked`、clippy、fmt、`cargo package --list`、`cargo publish --dry-run` 全绿 | 见 `TODO-M4.md` §3 | M1/M2/M3 已验收/提交（a8b1a34）；解锁 `ft_slicing` M8 |
 | M5 | `FtClient` 最小骨架（`client-ft`：非凸仿真盘 loopback HTTP 8789） | `client-ft` feature（默认关闭）；`ClientConfig::ft_default()`；`FtClient` 实现 `BrokerClient` trait；typed 模型 + health/accounts/positions/orders/order/submit_order(dry-run+写门)/cancel_order；wiremock 测试；契约/README 文档；默认只读 `allow_writes=false` | 见 `TODO-M5.md` §3 | Q-stock_broker_ft_server-006=A（main 2026-12-17）；**依赖 stock_broker_ft_server M8 HTTP 服务端（未实现，M5 不联调真服务）** |
 | M6 | R12 跨服务 loopback 联调（`FtClient` ↔ `stock_broker_ft_server` M8/M13 HTTP 服务端） | 新增 `examples/ft_loopback_check.rs`（feature `client-ft`），对 `stock_broker_ft_server` 的 `examples/r12_loopback_server.rs` 本地 loopback 校验 health/accounts/account/positions/list_orders/get_order、dry_run 提交（result=SUBMIT_OUTCOME_UNSPECIFIED/dry_run/dry_run/0/0/CURRENCY_CNY）、401 `auth_error`、403 `write_not_approved` 映射与默认只读写门；合成样本 sim-alpha / C-R12-001 / 515220.XSHG BUY 100@1.204 / cash 5000 CNY；文档 + 本地联调证据 | 见 `TODO-M6.md` §3；**已验收/已提交**（feature `404ccfe`；merge `8d4ff98`；E8 E2E 16/16 PASS；E9–E14 全绿） | M5 已提交（2d8943e）；`stock_broker_ft_server` M8/M13/M14/M15 已提交（未部署）；main 2026-12-17 R12 任务；无新依赖/不联网/无真实凭证 |
-| M7 | `FtClient` 补全 + 0.5.0 发布准备（规划，待 M6 验收后细拆） | 全量端点/trades/route_key/错误映射/幂等回放语义/README 示例；`Cargo.toml`/`CHANGELOG` 0.5.0、打包检查 | 待定 | M6 已验收；stock_broker_ft_server M8 端点定稿 |
+| M7 | `FtClient` 补全 + 0.5.0 发布准备（planned；TODO-M7.md 待细拆） | 全量端点/trades/route_key/错误映射/幂等回放语义/README 示例；`Cargo.toml`/`CHANGELOG` 0.5.0、打包检查 | 待定 | M6 已验收（014bbac/3f8a15a）；建议排在 M8 之后，0.5.0 一并覆盖 M8 的 A 侧新增；ft_server 只读子账户 API 契约待定（见 M8 注记） |
+| M8 | broker-a 模拟盘执行 + 只读账户视图（typed client；D165/Q-root-113=A + Q-root-114=A） | 仅客户端、非破坏增量：`AClient` mock-only 安全模式（`with_mock_only` 默认关，开启后拒绝任何 `mock!=Some(true)` 写请求且零 HTTP）+ `submit_mock_order` typed 便捷入口（校验 client_order_id/account 字符集/价格数量）；幂等查询 `find_order`（404→None）+ `list_orders_query`（status/start/end 过滤）；只读账户视图 `BrokerAAccountKind::{Live,Mock}` + `BrokerAAccountView`（显式实盘/模拟标识、账户名/掩码、现金/持仓、健康与 halted/live_enabled、as_of；不暴露 token/Cookie/敏感物理账号）；wiremock 契约测试 + 文档 | 见 `TODO-M8.md` §3 | D165（root `4a37d86` Q-root-113=A 定投拆单 broker-a 模拟盘；Q-root-114=A console 只读展示 broker-a 模拟盘/实盘）；server 契约 `stock_broker_a_server` docs/api.md（0.4.2：`/v1/orders` mock+account、`/v1/mock/account(_for)`/?account、`/v1/orders?status&start&end`）；不碰 THS 实盘参数、不部署、不真钱 |
 
 ## 6. 里程碑详情
 
@@ -237,3 +238,59 @@
     对端 M8 未解码 path segment → `get_order` 404（E7 历史失败）。经 main 裁决（`msg-20261217-996082-824t`）
     **客户端编码保持不变**（既有 tw/unified 测试断言 `%2D` 为既定行为）；对端立 M15 hotfix 做
     path/query percent-decode（`8af0b81` / merge `e228c95`）后 E8 全 PASS。`route_key → 422` 仍留 M7。
+
+### M8 — broker-a 模拟盘执行 + 只读账户视图（typed client；D165/Q-root-113=A + Q-root-114=A）
+
+- 背景：用户 2026-12-22 新需求（D165，root `4a37d86`）：
+  - Q-root-113=A：新增 `ft_slicing`「broker-a 模拟盘」执行适配——**经 `broker_client` → `stock_broker_a_server`
+    mock 下单**（`mock=true`、`dry_run=false`、按名模拟账户）；连跑 3 个交易日评估（可改 5）；期间非凸
+    `normal_simulation` 不下单；重试仅提交前网络/未受理失败 5min 后幂等重试 1 次，已受理不重发/跨日不补；
+    失败/差异告警飞书；实盘另批；不碰 THS 实盘参数。
+  - Q-root-114=A：console 只读展示定投策略账户（**实盘 + 模拟盘**，显式标识）——由 `broker_client`/
+    `stock_broker_a_server` 提供只读账户接口（经 typed client，不直连 DB，fail-closed，脱敏）。
+- 只读 scoping 结论（详见 `docs/broker-a-mock-readonly-scoping.md`）：
+  - 已有：`AClient` `submit_order`（`OrderRequest::mock`，`mock`/`dry_run` 互斥提前拒）、`Order.mock`/
+    `account`/`failure{code,message,retryable,retry_after_ms}`、`get_order`/`list_orders`/`cancel_order`、
+    `mock_account`/`mock_account_for`/`init_mock_account`、`account`/`positions`/`health_info`（含
+    `live_enabled`/halted）；server 以 `client_order_id` 幂等回放（同账户返回原记录、跨账户 400），
+    mock 成交后撤单被拒（`mock 订单已成交，不允许撤单`），POST 不自动重试。
+  - 缺口（本 M）：① `AClient` 无「仅 mock」安全模式——误发 `mock=false` 会走真实下单路径，需
+    `with_mock_only(true)` 写门 + `submit_mock_order` typed 便捷入口；② `get_order` 404 是错误，
+    缺 `find_order -> Result<Option<Order>>` 幂等前置查询；`list_orders` 不支持 `status`/`start`/`end`
+    过滤（server 已支持，未入 api.md）；③ 无只读「账户视图」模型（实盘/模拟显式 `AccountKind`、按名 mock
+    账户标签注入（server 不回显 `account`）、掩码、健康/halted/as_of、脱敏）；④ 文档未写明 D165 重试/
+    幂等契约与 mock 撤单限制。
+  - 不在本仓（报 main，跨仓）：`stock_broker_a_server` 无 `GET /v1/mock/accounts` 枚举端点（console 只能按
+    已知 label 查询，或由 server 补列表）；`stock_broker_ft_server` 无只读虚拟子账户/母单子单 HTTP 端点
+    （现有仅 health/accounts/account/positions/orders），`FtClient` 的只读子账户 typed 方法须待其契约落地。
+- 目标：
+  - `AClient::with_mock_only(bool)`（默认 `false`，保持既有行为/请求字节）：开启后 `submit_order` 对
+    `mock != Some(true)` 返回 `Error::InvalidRequest` 且**零 HTTP**；`submit_mock_order(account: Option<&str>,
+    request)` 强制 `mock=true`/`dry_run=false`、校验非空 `client_order_id` 与 account 字符集
+    `[A-Za-z0-9_-]{1,32}`，返回 typed `Order`。
+  - `AClient::find_order(client_order_id) -> Result<Option<Order>>`（仅 `Error::NotFound`→`None`，其它
+    错误原样返回）；`AClient::list_orders_query(ListOrdersQuery{status,start_ms,end_ms})`（`GET /v1/orders`
+    带 `status`/`start`/`end`，缺省字段不发送，响应兼容裸数组/包装）。
+  - `Order` 只读辅助：`is_mock()`、`is_terminal()`（复用 `OrderState`）、`was_accepted()`（用于「已受理不重发」
+    判定；规则见 docs）。
+  - 只读账户视图：`BrokerAAccountKind::{Live, Mock}`、`BrokerAAccountView{kind, label, masked_account_id,
+    cash, equity, positions, as_of/updated_at, halted, live_enabled, health_reason}`；
+    `AClient::live_account_view()`（`/v1/account` + `/v1/positions` + `/v1/health`）与
+    `AClient::mock_account_view(label)`（`/v1/mock/account?account=`，`kind=Mock`、注入 label、计算
+    equity=现金+持仓市值（缺价则 `None`，不编造））；只读、无写请求、不返回 token/Cookie；物理账号字段
+    掩码（仅末位/`****`）。既有公共类型/字段不变。
+  - 测试：wiremock 覆盖 mock-only 写门零 HTTP、`submit_mock_order` 校验与请求体、`find_order` 404/200、
+    `list_orders_query` 查询串、live/mock 视图（实盘/模拟标识与掩码）、`is_terminal`/`was_accepted`；
+    既有默认行为与请求字节回归（`cargo test --locked --all-features`）。
+  - 文档：`docs/a-client-api.md`（mock 执行/重试幂等契约/只读视图示例/限制）、`docs/broker-a-mock-readonly-scoping.md`、
+    `README.md`、`CHANGELOG.md` `[Unreleased]`；**不 bump 版本**（0.5.0 发布准备仍归 M7）。
+- 范围边界：只动 `TODO-M8.md` §0.1 列出文件；不改 server / `ft_slicing` / `console` / `stock_broker_ft_server`；
+  不改统一 `types::OrderRequest` / `BrokerClient` trait 必需项（新增内容走 `AClient` 固有方法 + 新类型）；
+  不新增依赖；不联网/不用真实凭证；不部署/不 push；不碰 THS 实盘参数（`live_enabled` 不改）。
+- 交付物：见 `TODO-M8.md` §1（T1–T6）。
+- 非目标：`FtClient` 补全/`route_key`/0.5.0（M7）；ft_server 只读子账户 API（待 ft_server 立契约后另开）；
+  server 端 `/v1/mock/accounts` 枚举（跨仓）；`ft_slicing` 执行器与重试调度实现（在 ft_slicing 仓）；
+  console 页面/API（在 console 仓）。
+- 验收标准（可执行）：见 `TODO-M8.md` §3。
+- 证据要求：`evidence_run(M8)` 记录 `TODO-M8.md` §4 的命令。
+- 风险 / 回滚：纯增量客户端 API + 默认关闭的 `mock_only` 开关；默认路径零行为/字节变化；回滚 = revert 本 M 提交。
