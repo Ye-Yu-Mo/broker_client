@@ -4,7 +4,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::config::{ClientConfig, encode_path_segment};
+use crate::config::ClientConfig;
 use crate::error::Result;
 use crate::http::HttpClient;
 
@@ -14,6 +14,21 @@ pub mod types;
 pub mod ws;
 
 pub use types::*;
+
+/// Percent-encodes a path segment for A-share order routes.
+///
+/// Same as `crate::config::encode_path_segment`, except RFC 3986 unreserved
+/// characters (`-`, `.`, `_`, `~`) are kept literal. A-share client order ids
+/// routinely contain hyphens (e.g. `DCA-20261223-1`), and encoding them as
+/// `%2D` breaks path matching against the server routes.
+fn encode_path_segment(value: &str) -> String {
+    const UNRESERVED: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~');
+    percent_encoding::utf8_percent_encode(value, UNRESERVED).to_string()
+}
 
 /// Client for the A-share server.
 ///
@@ -776,6 +791,10 @@ impl From<MockAccount> for crate::types::MockAccount {
 
 impl From<Order> for crate::types::OrderStatus {
     fn from(order: Order) -> Self {
+        // M13-3: explicit wire `is_final` wins; otherwise write the definite
+        // fallback value computed from status semantics (mock `Filled` final,
+        // live `Filled` working, `Confirmed` final, Chinese panel unchanged).
+        let is_final = order.is_final.or(Some(order.is_final()));
         // `#[serde(flatten)]` only captures fields the `Order` struct does not
         // declare, so execution details without unified fields are folded back
         // into `extra` to keep the unified view lossless.
@@ -859,6 +878,7 @@ impl From<Order> for crate::types::OrderStatus {
             created_at: order.created_at,
             updated_at: order.updated_at,
             failure: order.failure,
+            is_final,
             extra,
             ..Default::default()
         }

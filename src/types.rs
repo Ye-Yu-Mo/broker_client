@@ -598,6 +598,15 @@ pub struct OrderStatus {
     /// Whether this order used the server-side mock execution path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mock: Option<bool>,
+    /// Whether the order has reached a final state (M13-3 additive).
+    ///
+    /// A-share conversions backfill this from the server's `is_final` field
+    /// when present, otherwise from the `Order::is_final()` status-semantics
+    /// fallback (live `Filled` = working, `Confirmed` = filled, mock `Filled`
+    /// = filled). TW/Ft conversions leave it `None`; `None` is omitted from
+    /// JSON so legacy goldens keep their byte shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_final: Option<bool>,
     /// TW original request payload.
     #[serde(default)]
     pub request: Option<Value>,
