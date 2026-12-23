@@ -47,6 +47,7 @@
 | M7 | `FtClient` 补全（`route_key` 提交 + 幂等回放/错误映射）+ 0.5.0 发布准备 | `FtClient::submit_order_routed(route_key, request)`（`POST /v1/orders?route_key=`，同一写门/零 HTTP 校验，422 `route_error`/`limit_exceeded`、409、403、`replayed` 映射）；幂等回放/错误语义测试与 `docs/ft-client-api.md`/`README` 更新；`Cargo.toml`/`Cargo.lock` **0.5.0**、`CHANGELOG` `[Unreleased]`→`[0.5.0] - 2026-12-22`、`cargo package --list`、`cargo publish --dry-run` 全通过（不真 publish/tag/push） | 见 `TODO-M7.md` 验收标准 | M6 已验收/提交（014bbac/3f8a15a）；M8 已合并（c3604654）；**0.5.0 含 M8 A 侧新增**，供 `ft_slicing` M44 / console M52 消费（当前 `ft_slicing` pin 0.4.2，发布后由消费仓改 pin）；`trades` 不做（ft_server 无 `/v1/trades`）；ft_server 只读子账户 API 契约待定（另 M） |
 | M8 | broker-a 模拟盘执行 + 只读账户视图（typed client；D165/Q-root-113=A + Q-root-114=A） | 仅客户端、非破坏增量：`AClient` mock-only 安全模式（`with_mock_only` 默认关，开启后拒绝任何 `mock!=Some(true)` 写请求且零 HTTP）+ `submit_mock_order` typed 便捷入口（校验 client_order_id/account 字符集/价格数量）；幂等查询 `find_order`（404→None）+ `list_orders_query`（status/start/end 过滤；本地记录，不发 `type`）+ `list_mock_accounts`（`GET /v1/mock/accounts`，M15 T2 契约）；只读账户视图 `BrokerAAccountKind::{Live,Mock}` + `BrokerAAccountView`（显式实盘/模拟标识、账户名/掩码、现金/持仓、健康与 halted/live_enabled、as_of；不暴露 token/Cookie/raw/敏感物理账号）；wiremock 契约测试 + 文档 | 见 `TODO-M8.md` 验收标准；**已验收/已提交/已合并**（feature `de87dc21`；merge `c3604654`；TDD red→green→verify 全绿 E1–E9；lane released） | D165（root `4a37d86` Q-root-113=A 定投拆单 broker-a 模拟盘；Q-root-114=A console 只读展示 broker-a 模拟盘/实盘）；server 契约 `stock_broker_a_server` docs/api.md + M15 `docs/dca-mock-broker-a.md`；不碰 THS 实盘参数、不部署、不真钱 |
 | M9 | 0.5.0 发布收尾（docs-only：发布 runbook + CHANGELOG 补 `client-ft`/`FtClient` + 文档一致性） | `docs/release-0.5.0.md` 发布 checklist/runbook（预检结果、用户步骤、权限、yank 回滚、下游 pin 顺序）；`CHANGELOG.md` `[0.5.0]` 补 `client-ft`/`FtClient` 新增条目；`docs/a-client-api.md` 旧注记修正 | 见 `TODO-M9.md` 验收标准 | M7 已合并（`339428ae`）；`docs/release-0.5.0.md` §3 缺口清单 |
+| M10 | M13-3（broker_client 侧）：A 股 `Filled`/`Confirmed` typed 状态统一映射 + mock/live 消费方回归（D172；配合 a_server lead） | 消费服务端 additive `is_final`/显式映射（缺失时兼容 fallback）；`a::Order`/统一 `OrderStatus` 显式终态映射（live `Filled`=Working、`Confirmed`=Filled；mock `Filled`=成交终态；中文面板语义不变）；新增 `Order::is_final()` 等 additive API；golden/负例与 mock/live 消费方回归；与 `trading_protocol` 状态枚举差异文档化 | 见 `TODO-M10.md` 验收标准 | D172（root `3e8b79a`）；plan@stock_broker_a_server lead 联合；M13-1/M13-2 契约为前置参考；首跑优先（08:30–09:40 不跑 cargo/evidence，代码/证据 09:40 后优先 13:30 后）；不改真钱门禁/不改 live/不 push |
 
 ## 6. 里程碑详情
 
@@ -389,3 +390,46 @@
   - 发布边界不变：**未 tag / 未 push / 未 publish**；tag/push/`cargo publish`/`cargo yank` 由用户执行
     （步骤见 `docs/release-0.5.0.md` §5）。下游 pin：`ft_slicing` 发布后第一批升 0.5.0（独立里程碑）；
     `console` 无 crate pin；`ex_monitor` `"0.4"` 解析 crates.io 0.4.2（非必须）。
+
+### M10 — M13-3（broker_client 侧）：A 股 `Filled`/`Confirmed` typed 状态统一映射 + mock/live 消费方回归
+
+- 背景：D172（root `3e8b79a`）批准推进 M13；M13 调研（`docs/modules/M13-order-oms.md`）指出 A 股
+  `Filled` 语义冲突：服务端 live `Filled`=已报/在途、`Confirmed`=成交终态，而 mock 把 `Filled` 当成交终态并写
+  fill 字段；既有 `broker_client` 把 `a::Order` wire `Filled` 一律映射为 `Working`、`Confirmed`→`Filled`
+  （`src/client/a/types.rs:309-445`），导致 mock 已成交单 `is_terminal()==false`。D172 第 6 条：服务端/协议
+  **additive 暴露 `is_final`/显式映射**并保持旧字段兼容；`broker_client`/消费方统一映射；mock/live 统一且不破坏
+  既有测试/golden。plan@stock_broker_a_server 为 M13-3 lead（服务端 additive `is_final` + 消费方回归协调），
+  broker_client 侧映射与测试由本仓负责。
+- 目标：
+  1. 消费服务端 additive 终态标记：`a::Order` 新增 `is_final: Option<bool>`（serde additive；旧响应缺省
+     `None` 走兼容 fallback）；显式 `is_final` 优先于状态串推断。
+  2. 统一 typed 映射：live `Filled`=Working/非终态、`Confirmed`=Filled/终态；mock `Filled`（`mock==true`）=
+     成交终态（`OrderState::Filled`/终态）；中文面板文案语义不变；新增 additive `Order::is_final()`
+     （`is_terminal()` 复用/委托，保持既有非 mock golden 结果不变）；统一 `OrderStatus` 增加
+     `is_final: Option<bool>`（serde `skip_serializing_if = "Option::is_none"`，A 转换回填）。
+  3. 清理/标注与 `trading_protocol` v1 `OrderStatus` 枚举/e8 的差异（docs：`docs/a-client-api.md` 状态映射表 +
+     新增 `docs/m13-3-a-order-status-mapping.md`），不新增 `trading_protocol` 依赖、不做 e8 转换。
+  4. 测试：golden/负例矩阵（wire `Filled`/`Confirmed`/`Cancelled`/`Rejected`/`Failed`/`NeedManualReview`/
+     中文文案/未知状态 × `mock` × `is_final` 三态）、mock 与 live 消费方流程回归（`submit_mock_order` →
+     已成交终态、`find_order`/`list_orders_query` 幂等判定、`was_accepted` 不变）、既有 0.5.0 全部测试/golden 不变。
+- 范围边界：只改 broker_client 本仓（`src/client/a/types.rs`、`src/client/a/mod.rs`、`src/types.rs`、
+  测试、文档）；不改 `stock_broker_a_server`、`trading_protocol`、`factor_maker`/`ex_monitor`/`ft_slicing`/
+  `console`（消费方自身 pin/代码升级另立里程碑 M13-7/M13-8 或各仓）；不改真钱门禁/live/PAUSE/ARM；
+  不部署、不 push、不 tag/publish。
+- 候选问题（与 a_server lead / main 对齐；不阻塞 PLAN/TODO 立稿，实施前需定）：
+  1. wire 字段名/位置：服务端 additive 终态标记的最终 JSON 键是否为 `is_final: bool`（`OrderRecord`/列表/
+     详情/mock 响应统一；缺省或旧版不输出）？本仓默认按 `is_final: Option<bool>` 兼容消费，待 a_server M13-3
+     契约确认后对齐；若 a_server 另有字段/枚举（如 `phase`），以 a_server 契约为准调整 serde alias。
+  2. mock `Filled` 无 `is_final` 时的 fallback：是否接受 `mock==true && status=="Filled"` → 终态
+     `OrderState::Filled`（本仓默认方案，保持 `status` 原文不改写）？还是 mock 也一律等 `is_final`？
+  3. 消费方回归范围：本仓以 fixture/wiremock 模拟 ex_monitor（`is_terminal`/`was_accepted`）、ft_slicing
+     （DCA mock 终态）、console（JSON `status`/`is_final` 只读）行为；真实消费仓改 pin/代码是否确认留在
+     后续独立里程碑、本 M 不碰？
+  4. 协议差异处理：本 M 是否确认仅在文档标注 `trading_protocol` `OrderStatus`/e8 差异、不引入依赖、
+     不改统一模型 `f64`/`i64` 既有字段？
+- 交付物：见 `TODO-M10.md` §1（T1–T4）。
+- 验收标准：见 `TODO-M10.md` 验收标准。
+- 滚动计划 / ETA（2026-12-23）：08:25 前 PLAN/TODO/候选问题回执；首跑窗口 08:30–09:40 不跑 cargo/evidence
+  （只读对齐 a_server `is_final` 契约）；red 测试 lane 09:40 后启动、优先 13:30 后窗口；目标 12-23 15:30 CST
+  前完成 green/verify/accept + `commit_request`（最迟 12-24 10:00 CST；依赖首跑/复盘与 a_server 契约对齐）。
+- 风险 / 回滚：增量映射/字段，旧 JSON 缺省走兼容 fallback；默认非 mock 行为不变；回滚 = revert 本 M 提交。
