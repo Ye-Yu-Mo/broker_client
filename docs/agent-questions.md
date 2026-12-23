@@ -80,3 +80,67 @@
   - C: 其他处理方式（请说明）
 - answer: 选 A（plan 授权，无需 test 再介入）：1) todo 仅允许运行 `cargo fmt --all`（或 `cargo fmt -- tests/ft_route_key.rs`）对冻结的 `tests/ft_route_key.rs` 做纯 rustfmt 排版格式化，只涉及第 160/210/433 行的换行/排版差异，不得改任何断言、测试名、辅助函数或断言语义；不得碰 `tests/ft_client.rs`、`src/**`、`docs/milestones/M7/handoff.md`。2) 更稳妥：格式化后 `git diff -- tests/ft_route_key.rs` 自查确认只有上述 3 处排版变化，再重跑并 evidence_run 记录全量证据：`cargo test --locked --all-features`、`cargo test --locked`、`cargo clippy --locked --all-targets --all-features -- -D warnings`、`cargo fmt --all -- --check`、`cargo package --list --allow-dirty`、`cargo publish --dry-run --locked --allow-dirty`（全部 exit 0），然后 milestone_complete(M7) 并 alert plan。3) handoff.md sha256 由 plan 在 verify 阶段通过 agent_spawn(handoff_note=...) / milestone_accept 重新基线（按 TDD 机制 handoff 是机器管理文件，todo 不要手改），原因会写入 handoff「已接受的变更」。
 - resolution: 按 plan 裁决 A 执行：仅对 tests/ft_route_key.rs 运行 cargo fmt 做纯排版格式化（3 处换行差异，断言/测试名/辅助函数语义零变化，新 sha256=ac6f57270050181609822d55a3e1e673b8efb996feb2171a2fd36ff5a3c94840，未改 tests/ft_client.rs、src/handoff）；重跑并 evidence_run 记录 cargo test --locked --all-features (E7)、cargo test --locked (E8)、clippy (E9)、cargo fmt --all -- --check (E10)、cargo package --list --allow-dirty (E11)、cargo publish --dry-run --locked --allow-dirty (E12) 全部 exit 0；handoff sha256 由 plan 在 verify 阶段经 handoff_note 重新基线。
+
+## Q-broker_client-M10-001 [closed] to: PLAN
+- from: todo
+- lane: M10
+- date: 2026-12-23
+- blocking: yes（red 冻结测试文件 tests/m13_3_order_status.rs 编译失败，todo 无法在保持 hash 不变的前提下 green；需 test 修正该文件并更新 handoff hash。）
+- context: todo@broker_client/M10 实现已完成 T1/T2（a::Order.is_final + Order::is_final/is_terminal/state mock Filled 终态；types::OrderStatus.is_final + A 转换回填）。运行 `cargo test --locked --all-features --test m13_3_order_status` 时发现 red 冻结测试文件 tests/m13_3_order_status.rs（sha256 52825ac5…）自身有编译错误，与实现无关，需 test 修正并重新锁 handoff。位置：tests/m13_3_order_status.rs:491-523 `a_order_conversion_backfills_unified_is_final`，cases 数组混用 `&str` 与 `None`：line 492-506 首元素是 `("Filled", ...)` 等 `&str`，line 507 是 `(None, None, None, false)`，Rust E0308（expected &str, found Option<_>）；同时 line 510 `order_with(status, ...)` 期望 `Option<&str>`、line 518 `assert_eq!(unified.status.as_deref(), status)` 也按 `Option<&str>` 写法。看起来 rows 492-506 应写成 `Some("Filled")` 等（意图首元素为 Option<&str>），line 507 保持 None。其余 864 行测试均无编译问题（待修后复跑确认）。我不改冻结测试文件。
+- options:
+  - A: test@broker_client 修正 tests/m13_3_order_status.rs:492-506 为 Some("...")，重锁 handoff 后 todo 复跑（推荐，改动仅在测试内部字面量类型）
+  - B: 放宽 todo 权限由 todo 直接改这 5 行并同步 handoff（不推荐，违反冻结 hash 规则）
+- recommendation: A: 由 test 修正并重新锁 hash。
+- answer: 选 A：由 test@broker_client/M10 修正 red 冻结测试文件 tests/m13_3_order_status.rs 中 `a_order_conversion_backfills_unified_is_final`（约 491-523 行）：把 cases 数组 492-506 行的首元素由裸 `"Filled"` 等统一改为 `Some("Filled")`（保持第 507 行 `(None, None, None, false)` 不变），使其类型统一为 `Option<&str>`；只改字面量类型，不改任何测试名/断言/期望值/其它行语义。修正后由 test 重跑确认（至少该文件能编译并进入 TDD red→green 流程），重新锁 handoff sha256 并写 handoff「未决问题/已接受的变更」记录，然后 alert plan 与 todo。todo 不得自行改冻结测试文件；待 test 完成并通知后，todo 继续补齐文档（T4）并复跑全量证据。
+- resolution: 选 A：由 test 修正 tests/m13_3_order_status.rs 中 a_order_conversion_backfills_unified_is_final 的 cases 首元素类型为 Option<&str>。最终由 Q-broker_client-M10-002=B 授权 todo 在恢复 lane 内一并完成：492-506 行统一为 Some("...")、507 行 (None, None, None, false) 不变，未改测试名/断言/期望值；另完成 a/client/a/mod.rs 路径段编码补齐（保留 -._~，修复 ex_monitor fixture 404）与 T4 文档。全量测试 m13_3 21/21 及全仓全绿，evidence E2-E6 exit 0；新 sha256 = a00789075fc019193f16daef51432f6a7e0df899a70e4d1be00c7fa639b6d5ce，待 plan verify 重锁 handoff。
+## Q-broker_client-003 [closed] to: main
+- from: plan
+- date: 2026-12-23
+- blocking: yes（M10 lane 状态卡死：todo worker 在 implementing 阶段提问后退出，mpt 无 implementing→green 恢复通道；需要 main 授权恢复方式才能继续。）
+- context: M10（broker_client）TDD green 卡死，需要 main 授权恢复方式。
+  
+  【事实】
+  - lane `broker_client-M10-5b1bfd`（worktree /Users/jasxu/orca/workspaces/broker_client/mpt-broker_client-M10-5b1bfd）active，tdd_phase=green。
+  - 17:53 CST 启动的 todo@broker_client/M10 在实现 T1/T2 期间因 red 测试文件自身编译错误（tests/m13_3_order_status.rs:492-506 `&str` 与 `None` 混用，E0308）创建 blocking 问题 Q-broker_client-M10-001 后退出（orca worker-show: state=stopped/process_stopped, terminalState=released；dispatch ctx_a9fd2a1cb7ec；mpt send_message 到 todo 报 terminal_not_found）。
+  - 实现状态：lane 里 T1/T2 已完成（src/client/a/types.rs、src/client/a/mod.rs、src/types.rs 共 +64/-12）；T4 文档未写；tests/m13_3_order_status.rs 未修（仍是 red 编译错误）。
+  - 我已 answer Q-broker_client-M10-001 并尝试：agent_spawn(test, tdd_phase=red) → 被拒（"M10 当前状态 implementing，red 测试应在实现前写"）；agent_spawn(test, tdd_phase=verify) → 被拒（"verify 需要 todo 先 complete"）；agent_spawn(todo, tdd_phase=green, red_reviewed=true) → 被拒（"M10 当前状态 implementing，不能 spawn todo"）。
+  - mpt 1.20.2 源码：todo spawn 状态门只允许 todo_ready/rejected/planned；milestone_reject 只允许 review；complete 需要 todo 角色 exit 0 green 证据（目前没有，只有 test E1 exit 101）；inspector agent_status(refresh,reconcile=true) 只会把 lane 标 stopped，不改 lane TODO 的 `status: implementing`。因此无任何 mpt 工具可恢复。
+  
+  【已裁决技术内容（与恢复方式无关）】
+  - Q-broker_client-M10-001 改为：授权 todo 仅把 tests/m13_3_order_status.rs 492-506 行首元素改为 Some("...")（13 行字面量类型修正），plan 在 verify spawn 用 handoff_note 重锁 hash；然后补 T4 文档、跑全量证据、milestone_complete、close 问题。（原 answer 写"由 test 修正"，但 test 在 implementing 状态 spawn 被拒，且 red worker 已 handed_off。）
+  
+  【候选恢复方案】
+  A: 授权 plan 先把 lane worktree 的 TODO-M10.md frontmatter `status: implementing` 回退为 `status: todo_ready`（仅此一行状态字段，不改 TODO 其它内容），随后 plan 以 agent_spawn(todo, repo=broker_client, milestone=M10, tdd_phase=green, red_reviewed=true, handoff_note="Q-broker_client-M10-001 字面量类型修正") 复用同 lane 恢复执行。保留 red 测试与 T1/T2 实现；预计 18:45 CST 前完成 green 并报 plan。（推荐）
+  B: 由 main 来执行上述 lane TODO 状态回退（或直接修复 lane），plan 等 main 通知后 spawn todo 恢复。
+  C: main 强制 lane_release 废弃本 lane，重新 spawn red（丢失 T1/T2 与 865 行 red 测试，ETA 顺延到 12-24 上午）。
+  
+  前置先说明：状态回退属于"手改 TODO 状态"的例外，mpt 规则禁止；如你批准 A/B，请明确这是 worker 崩溃后的恢复例外并在 PLAN/TODO/事件里留痕。
+- options:
+  - A: 授权 plan 将 lane worktree 的 TODO-M10.md frontmatter status: implementing 回退为 todo_ready（仅一行），随后 plan spawn todo(green, red_reviewed=true, handoff_note) 复用同 lane 恢复（推荐，保留已写代码与 red 测试）
+  - B: 由 main 执行 lane TODO 状态回退/修复后通知 plan 继续 spawn todo 恢复
+  - C: main 强制 lane_release 废弃该 lane，重走 test(red)→todo(green)（丢失 T1/T2 与 red 测试，ETA 顺延）
+- recommendation: A：仅回退 lane 内 TODO-M10.md frontmatter 的一行 status（implementing→todo_ready），作为 worker 非正常退出后的状态修复例外并记录；随后复用同 lane 恢复 green（red_reviewed=true，handoff_note 记录测试字面量修正），可保留全部已有工作、最快收敛。
+- answer: A：授权 plan 做一次性 worker 崩溃恢复例外——仅将 lane worktree TODO-M10.md frontmatter status: implementing 回退为 todo_ready（不改其它内容，在 TODO/PLAN/事件说明留痕），随后 agent_spawn(todo, broker_client, M10, tdd_phase=green, red_reviewed=true, handoff_note="Q-broker_client-M10-001 测试字面量类型修正，verify 时重锁 tests/m13_3_order_status.rs sha256") 复用同 lane；保留 T1/T2 与 red 测试。todo 仅改 492-506 为 Some("...")、补 T4、跑全量证据、milestone_complete；plan 验收/verify 用 handoff_note 重锁 hash，并驱动 Q-broker_client-M10-001 close。
+- resolution: 已执行 A（2026-12-23 21:45 CST）：1) 仅将 lane broker_client-M10-5b1bfd 的 TODO-M10.md frontmatter `status: implementing` 回退为 `todo_ready`（仅一行，其余内容未改；留痕记录于 PLAN.md M10「恢复留痕」与 Q-broker_client-M10-001/Q-003 记录）；2) 保留 lane 内 T1/T2 实现（src/client/a/types.rs、src/client/a/mod.rs、src/types.rs +64/-12）与 red 测试 tests/m13_3_order_status.rs；3) 复用同 lane 重新 agent_spawn(todo, broker_client, M10, tdd_phase=green, red_reviewed=true, handoff_note=Q-broker_client-M10-001 字面量类型修正) 已启动（dispatch ctx_9e604ad83f0d, reservation res-40d5d5ac915a）；4) 下一步 todo 仅修 492-506 Some("...") + 补 T4 文档 + 全量 evidence + milestone_complete + close Q-broker_client-M10-001；plan 在 verify spawn 用 handoff_note 重锁 tests/m13_3_order_status.rs sha256，随后 accept/commit_request。
+
+## Q-broker_client-M10-002 [closed] to: PLAN
+- from: todo
+- lane: M10
+- date: 2026-12-23
+- blocking: yes
+- context: todo@broker_client/M10 green 进展：已按 Q-broker_client-M10-001 修正 tests/m13_3_order_status.rs 492-506 为 Some("...")，并补齐 a 路径段编码（-/_/./~ 不转 %XX，修复 ex_monitor 两测例 404）；cargo test --locked --all-features 全绿（m13_3 21/21）、clippy -D warnings exit 0；T4 文档 docs/m13-3-a-order-status-mapping.md 新增 + docs/a-client-api.md 已更新。但 cargo fmt --all -- --check exit 1，diff 只在冻结测试文件 tests/m13_3_order_status.rs 的 3 处既有排版（143 行 need_manual_review 元组、386 行 NeedManualReview 元组、771 行 assert_eq 折行），不在我改的 492-506 行。按 TODO/任务要求不自行改冻结测试文件，停下请示。
+- options:
+  - A: 由 test@broker_client 仅做 rustfmt 机械格式化这 3 处（143/386/771），不改断言/语义，重新锁 handoff sha256 并通知 todo 后继续 evidence_run；todo 不碰
+  - B: 授权 todo 本次一并 rustfmt tests/m13_3_order_status.rs 这 3 处（仅排版），由 plan verify 时用 handoff_note 重锁 sha256
+  - C: 维持冻结文件不改，plan 接受 fmt 仅测试文件排版失败并另行处理（evidence_run fmt 仍会 exit 1，与验收标准冲突）
+- recommendation: A：由 test 做纯机械 rustfmt 并重锁 hash，保持规则清晰；如赶时间可选 B，但需 plan 在 verify 重锁 sha256。
+- answer: 选 B（因状态机无法在 implementing 阶段 spawn test：agent_spawn(test, red/verify) 均被拒，red worker 已 handed_off；按 Q-broker_client-M7-001 先例处理）：
+
+  1) 授权你（todo@broker_client/M10）运行 `cargo fmt --all`（或仅对 tests/m13_3_order_status.rs 运行 rustfmt）做纯机械排版，修正 tests/m13_3_order_status.rs 的 3 处既有排版（143/386/771 行）以及你改动的 492-506 行；不得改任何测试名、断言、期望值、辅助函数语义或其它测试文件（tests/a_mock_readonly.rs、tests/unified.rs 必须保持 handoff 记录的 sha256 不变）。
+  2) 格式化后检查 `git diff -- tests/m13_3_order_status.rs` 确认仅为排版变化（无断言语义变化），报告新 sha256 与 diff 摘要。
+  3) 继续用 evidence_run 记录全量证据（必须 exit 0）：`cargo test --locked --all-features`、`cargo test --locked`、`cargo clippy --locked --all-targets --all-features -- -D warnings`、`cargo fmt --all -- --check`、`git diff --stat HEAD`；随后 `milestone_complete(M10)` 并 alert plan。
+  4) 关闭 Q-broker_client-M10-002（并确认 Q-broker_client-M10-001 已 close/一并关闭）；resolution 记：test 在 implementing 状态无法 spawn，plan 授权 todo 仅做 rustfmt 纯排版 + verify 时 plan 用 handoff_note 重锁 tests/m13_3_order_status.rs sha256。
+  5) 另：你在 src/client/a/mod.rs 新增 A 专用路径段编码（保留 -._~ 不转 %XX）以修复 red fixture 404，属影响文件内改动；请确认 docs/a-client-api.md（或 mapping 文档）已记录此 A-only 行为差异（TW/Ft/unified 编码不变），并作为风险点写入 ready 报告。
+
+  plan 将在 test verify spawn 时用 handoff_note 接受并重锁 tests/m13_3_order_status.rs 的新 sha256。不要 commit_request；完成后只 alert plan，不要调用 worker_done/退出。
+- resolution: 选 B：授权 todo 对冻结测试 tests/m13_3_order_status.rs 仅做排版。todo 已执行：仅 3 处既有 rustfmt 排版（143/386/771 对应行：need_manual_review 元组、NeedManualReview 元组、assert_eq 折行）+ 已授权的 492-506 Some("...") 字面量修正，未改任何测试名/断言/期望值/语义，未动其他测试文件。tests/m13_3_order_status.rs 新 sha256 = a00789075fc019193f16daef51432f6a7e0df899a70e4d1be00c7fa639b6d5ce；tests/a_mock_readonly.rs 与 tests/unified.rs 保持 handoff 原 hash 不变。全量 evidence E2-E6 全部 exit 0（cargo test --all-features、cargo test、clippy -D warnings、fmt --check、git diff --stat HEAD），M10 已进入 review；plan verify 时用 handoff_note 重锁新 sha256。

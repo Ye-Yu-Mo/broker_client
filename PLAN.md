@@ -432,4 +432,11 @@
 - 滚动计划 / ETA（2026-12-23）：08:25 前 PLAN/TODO/候选问题回执；首跑窗口 08:30–09:40 不跑 cargo/evidence
   （只读对齐 a_server `is_final` 契约）；red 测试 lane 09:40 后启动、优先 13:30 后窗口；目标 12-23 15:30 CST
   前完成 green/verify/accept + `commit_request`（最迟 12-24 10:00 CST；依赖首跑/复盘与 a_server 契约对齐）。
+- 恢复留痕（2026-12-23 18:20 CST，Q-broker_client-003=A，main 批准）：todo@broker_client/M10
+  （dispatch `ctx_a9fd2a1cb7ec`）在 implementing 阶段因 red 测试 `tests/m13_3_order_status.rs` 自身 E0308
+  （492-506 行 `&str`/`None` 混用）ask `Q-broker_client-M10-001` 后退出；mpt 无 implementing→green
+  恢复通道。main 批准一次性 worker 崩溃恢复例外：plan 仅将 lane `broker_client-M10-5b1bfd` 的
+  `TODO-M10.md` frontmatter status 由 implementing 回退为 todo_ready（不改其它内容），保留 T1/T2 实现与
+  red 测试，随后复用同 lane spawn todo(green, red_reviewed=true)；verify 时 plan 用 `handoff_note`
+  重锁 `tests/m13_3_order_status.rs` sha256。
 - 风险 / 回滚：增量映射/字段，旧 JSON 缺省走兼容 fallback；默认非 mock 行为不变；回滚 = revert 本 M 提交。
