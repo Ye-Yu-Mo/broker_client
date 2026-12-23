@@ -230,6 +230,15 @@ pub struct Order {
     /// records use the server's English enum).
     #[serde(default)]
     pub status: Option<String>,
+    /// Server-authoritative finality flag (M13-3 additive).
+    ///
+    /// Local order record responses and THS panel rows from a_server M16 carry
+    /// `is_final: bool`; older servers omit it (`None`). When present it takes
+    /// precedence over status-string inference (including Chinese panel text),
+    /// so a live `Filled` (working) and a mock `Filled` (terminal) are never
+    /// conflated. See [`Order::is_final`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_final: Option<bool>,
     /// Server-provided message, if any.
     #[serde(default)]
     pub message: Option<String>,
@@ -307,7 +316,9 @@ pub struct Order {
 /// The A server reports two different status vocabularies: local order records
 /// use an English enum, while the THS order panel sends raw Chinese text. The
 /// server's engine names are counter-intuitive: `Confirmed` means *filled* and
-/// `Filled` means *working* (submitted, possibly partially filled).
+/// `Filled` means *working* on the live path (submitted, possibly partially
+/// filled). On the mock path (`mock: true`) the server fills immediately, so
+/// wire `Filled` is the filled terminal state instead.
 ///
 /// `Order::state` maps both vocabularies onto this enum; unknown or empty
 /// status strings return `None`.
@@ -317,11 +328,12 @@ pub enum OrderState {
     Pending,
     /// The broker is accepting the order.
     Filling,
-    /// Working: submitted, unfilled or partially filled (server `Filled`).
+    /// Working: submitted, unfilled or partially filled (server `Filled` when
+    /// not a mock order).
     Working,
     /// Partially filled, still open (panel `部分成交`/`部成`).
     PartiallyFilled,
-    /// Fully filled (server `Confirmed`, panel `已成`).
+    /// Fully filled (server `Confirmed`, mock `Filled`, panel `已成`).
     Filled,
     /// Cancellation requested, not yet confirmed (panel `待撤`).
     PendingCancel,
@@ -347,16 +359,38 @@ impl Order {
         self.mock == Some(true)
     }
 
-    /// Returns `true` when the order has reached a terminal
-    /// [`OrderState`].
+    /// Returns `true` when the order has reached a terminal state, i.e. it
+    /// will not change automatically any more (M13-3).
     ///
-    /// Terminal states are [`OrderState::Filled`] (wire `Confirmed` / panel
-    /// `已成`), [`OrderState::Cancelled`], [`OrderState::Void`],
-    /// [`OrderState::Rejected`], and [`OrderState::Failed`]. Working states
-    /// (`Pending`, `Filling`, `Working`, `PartiallyFilled`, `PendingCancel`)
-    /// and [`OrderState::NeedManualReview`] are not terminal. Unknown, missing,
-    /// or empty statuses return `false`.
+    /// If the server sent the additive `is_final` flag it wins and is returned
+    /// verbatim, regardless of the raw `status` text (including Chinese panel
+    /// text). Otherwise this falls back to the status semantics:
+    ///
+    /// - terminal: [`OrderState::Filled`] (wire `Confirmed`, mock `Filled`,
+    ///   panel `已成`), [`OrderState::Cancelled`], [`OrderState::Void`],
+    ///   [`OrderState::Rejected`], [`OrderState::Failed`];
+    /// - non-terminal: `Pending`, `Filling`, `Working` (live wire `Filled`),
+    ///   `PartiallyFilled`, `PendingCancel`, `NeedManualReview`;
+    /// - unknown, missing, or empty statuses return `false`.
+    ///
+    /// [`Order::is_terminal`] and [`Order::is_final`] always agree.
     pub fn is_terminal(&self) -> bool {
+        self.is_final()
+    }
+
+    /// Returns `true` when the order is final (terminal, M13-3).
+    ///
+    /// The explicit server-provided `is_final` field takes precedence when
+    /// present (`Some(true)` / `Some(false)`), even over `Confirmed`, live
+    /// `Filled`, or Chinese panel text. When the field is absent (older server
+    /// responses), the same status-semantics fallback as [`Self::is_terminal`]
+    /// applies, with one M13-3 refinement: wire `Filled` is terminal for mock
+    /// orders (`mock == Some(true)`) and non-terminal (`Working`) otherwise.
+    /// The raw `status` string is never rewritten.
+    pub fn is_final(&self) -> bool {
+        if let Some(value) = self.is_final {
+            return value;
+        }
         matches!(
             self.state(),
             Some(
@@ -436,7 +470,10 @@ impl Order {
         match normalized.as_str() {
             "pending" => Some(OrderState::Pending),
             "filling" => Some(OrderState::Filling),
-            // Server semantics: `Filled` = reported/working, `Confirmed` = done.
+            // Server semantics: live/dry-run `Filled` = reported/working;
+            // mock `Filled` = immediate full fill (terminal); `Confirmed` is
+            // the live filled state.
+            "filled" if self.is_mock() => Some(OrderState::Filled),
             "filled" => Some(OrderState::Working),
             "confirmed" => Some(OrderState::Filled),
             "cancelled" | "canceled" => Some(OrderState::Cancelled),

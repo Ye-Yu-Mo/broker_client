@@ -176,27 +176,45 @@ server（`src/state/store.rs::Transaction`）逐行返回：
 | `last_deep_probe_ok_ms` | `last_deep_probe_ok_ms` | 最近一次深探针成功时刻；从未成功为 `null` |
 | `timestamp_ms` | `timestamp_ms` | 响应时间 |
 
-### 订单状态语义（`Order::state()`）
+### 订单状态语义（`Order::state()` / `Order::is_final()`）
 
-server 引擎的状态名与直觉**相反**：`Confirmed` = 已成交，`Filled` = 已报（未成或部成）。
-`a::Order::state()` 同时接受本地记录的英文枚举和面板中文原文，返回 `OrderState`：
+server 引擎的状态名与直觉**相反**：live 路径 `Confirmed` = 已成交，`Filled` = 已报（未成或部成）；
+mock 路径（`mock=true`）立即全额成交，wire `Filled` 即成交终态。`a::Order::state()` 同时接受
+本地记录的英文枚举和面板中文原文，返回 `OrderState`：
 
-| 输入 | `OrderState` | 含义 |
-|---|---|---|
-| `Confirmed` | `Filled` | 已成交 |
-| `Filled` | `Working` | 已报 / 未成（引擎把部成也并入 `Filled`） |
-| `Pending` / `Filling` | `Pending` / `Filling` | 待报 / 报单中 |
-| `Cancelled` | `Cancelled` | 已撤 |
-| `Rejected` / `Failed` / `NeedManualReview` | 同名 | 拒绝 / 失败 / 需人工 |
-| `已成` / `全部成交` / `完全成交` | `Filled` | 面板已成交 |
-| `未成` / `未报` / `待报` / `已报` / `已申报` / `正常` | `Working` | 面板已报 |
-| `部分成交` / `部成` | `PartiallyFilled` | 部成 |
-| `已撤` / `已撤销` | `Cancelled` | 已撤 |
-| `已废` / `废单` | `Void` | 废单 |
-| `待撤` | `PendingCancel` | 待撤 |
-| 未知 / 空串 | `None` | — |
+| 输入 | `mock` | `OrderState` | 含义 |
+|---|---|---|---|
+| `Confirmed` | 任意 | `Filled` | 已成交（live 终态） |
+| `Filled` | `false` / 缺省 | `Working` | live 已报 / 未成（引擎把部成也并入 `Filled`，非终态） |
+| `Filled` | `true` | `Filled` | mock 立即成交（终态；wire `status` 原文仍为 `Filled`） |
+| `Pending` / `Filling` | 任意 | `Pending` / `Filling` | 待报 / 报单中 |
+| `Cancelled` | 任意 | `Cancelled` | 已撤 |
+| `Rejected` / `Failed` / `NeedManualReview` | 任意 | 同名 | 拒绝 / 失败 / 需人工 |
+| `已成` / `全部成交` / `完全成交` | 任意 | `Filled` | 面板已成交 |
+| `未成` / `未报` / `待报` / `已报` / `已申报` / `正常` | 任意 | `Working` | 面板已报 |
+| `部分成交` / `部成` | 任意 | `PartiallyFilled` | 部成 |
+| `已撤` / `已撤销` | 任意 | `Cancelled` | 已撤 |
+| `已废` / `废单` | 任意 | `Void` | 废单 |
+| `待撤` | 任意 | `PendingCancel` | 待撤 |
+| 未知 / 空串 | 任意 | `None` | — |
 
 `state()` 只读语义化，`status` 字段仍透传服务端原文，wire 契约不变。
+
+**additive `is_final`（M13-3）**：
+
+- `a::Order` 新增 `is_final: Option<bool>`（`serde(default, skip_serializing_if)`）：a_server M16
+  本地订单记录与 THS 面板行返回 bool；旧服务端缺省为 `None`（不落入 `extra`）。
+- `Order::is_final()`：显式 `is_final: Some(v)` 直接返回 `v`（优先于 `status`/中文文案/mock 推断）；
+  缺省按 `state()` fallback——终态集合为 `Filled`（`Confirmed`、mock `Filled`、面板 `已成`）、
+  `Cancelled`（`已撤`）、`Void`（`已废`）、`Rejected`、`Failed`；live `Filled`（`Working`）及
+  `Pending`/`Filling`/`PartiallyFilled`/`PendingCancel`/`NeedManualReview`/未知为空 → `false`。
+- `Order::is_terminal()` 与 `Order::is_final()` 完全一致（既有 0.5.0 golden 结果不变：
+  非 mock `Filled` 仍 `false`，`Confirmed` 仍 `true`）。`was_accepted()` 不变。
+- 非布尔 `is_final` 按标准 serde 处理：`null` → `None`；字符串/数字/对象/数组 → 反序列化错误
+  （不做隐式转换、不落入 `extra`）。
+- `status_semantic` / `status_kind` 本 M 不类型化，继续透传在 `extra`。
+- 完整映射矩阵、golden/负例、与 `trading_protocol` 差异及消费方提示见
+  [`docs/m13-3-a-order-status-mapping.md`](m13-3-a-order-status-mapping.md)。
 
 ### 统一视图
 
@@ -204,6 +222,9 @@ server 引擎的状态名与直觉**相反**：`Confirmed` = 已成交，`Filled
 - 统一 `Position.market_price` 在 A 转换中回退到 `last_price`（即 `current_price`）。
 - 统一 `OrderStatus`：`order_no` 由 `contract_id` alias 填充；`created_at_ms` / `updated_at_ms` /
   `trading_day` / `order_date` / `order_time` 没有统一字段，转换时重新写回统一 `extra`，保持视图无损。
+- 统一 `OrderStatus.is_final: Option<bool>`（M13-3 additive）：A 转换始终回填为确定值
+  （`order.is_final` 优先，否则按 `Order::is_final()` fallback）；TW/Ft 保持 `None` 且不序列化
+  （不输出 `"is_final": null`，既有 JSON golden 不变）。
 - 统一 `OrderStatus.failure: Option<OrderFailure>` 透传 A 的失败分类（`code`/`message`/
   `retryable`/`retry_after_ms`/`detail`）。
 - 撤改单生命周期字段（`cancel_*` / `replace_*` / `previous_*` / `reason`）同样没有统一字段，
@@ -445,10 +466,13 @@ async fn demo() -> Result<(), broker_client::Error> {
 - `AClient::list_orders_query(&ListOrdersQuery{status, start_ms, end_ms})`：
   `GET /v1/orders` 仅带 `status` / `start`（epoch ms）/ `end`（epoch ms），缺省字段不发送；
   三者全缺省时发送 `start=0` 以进入 server 本地记录分支；`status` 原样透传不做本地枚举校验。
-- `Order::{is_mock,is_terminal,was_accepted}`：
-  `is_mock` = `mock == Some(true)`；`is_terminal` 见「订单状态语义」的终态集合
-  （`Confirmed`/`Cancelled`/`已废`/`Rejected`/`Failed` 等；`Filled` 线值仍为 Working，非终态）；
+- `Order::{is_mock,is_terminal,is_final,was_accepted}`：
+  `is_mock` = `mock == Some(true)`；`is_final` 优先取服务端显式 `is_final`，缺省按「订单状态语义」
+  fallback（`Confirmed`/`已废`/`Rejected`/`Failed` 等终态为 `true`；mock `Filled` 为 `true`；
+  live `Filled` 仍为 `Working`，非终态）；`is_terminal` 与 `is_final` 恒等；
   `was_accepted` = 有非空 `status` 且语义状态不是 `Rejected`/`Failed`。
+- A 股 `client_order_id` 路径编码保留 RFC 3986 unreserved 字符（`-`/`.`/`_`/`~` 不转 `%XX`），
+  其余特殊字符（`/`、`?`、`#`、空格等）仍百分号编码。
 
 ## 只读账户视图（console 用）
 

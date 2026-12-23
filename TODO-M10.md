@@ -1,4 +1,6 @@
 ---
+sha: 5abcdb2bcd324b5d42ecd706bc6a79623db96198
+status: accepted
 tdd: true
 ---
 
@@ -112,15 +114,15 @@ tdd: true
 
 ## 验收标准
 
-- [ ] `a::Order` 可反序列化 `is_final: true/false` 与旧响应（缺省 `None`）；`extra` 不重复保留该键
-- [ ] `Order::is_final()`/`is_terminal()`/`state()` 满足映射矩阵：live `Filled` 非终态、live `Confirmed` 终态、
+- [x] `a::Order` 可反序列化 `is_final: true/false` 与旧响应（缺省 `None`）；`extra` 不重复保留该键
+- [x] `Order::is_final()`/`is_terminal()`/`state()` 满足映射矩阵：live `Filled` 非终态、live `Confirmed` 终态、
       mock `Filled` 终态、`is_final` 显式值优先、中文文案/未知/缺失语义不变
-- [ ] 统一 `OrderStatus` 含 `is_final: Option<bool>`；A 转换回填正确；TW/Ft 构建与 golden 不回归
-- [ ] `cargo test --locked --all-features` 全绿（含新增 `tests/m13_3_order_status.rs`）；`cargo test --locked` 全绿
-- [ ] `cargo clippy --locked --all-targets --all-features -- -D warnings` exit 0；`cargo fmt --all -- --check` exit 0
-- [ ] 既有 `tests/a_mock_readonly.rs` 0.5.0 golden 语义不变（除新增字段类型/构造兼容）
-- [ ] 文档：`docs/m13-3-a-order-status-mapping.md` + `docs/a-client-api.md` 更新；`trading_protocol` 差异已标注、未新增依赖
-- [ ] 未改清单外文件（`scope_check` PASS）；未改他仓/真钱门禁/live/版本号；未 tag/push/publish
+- [x] 统一 `OrderStatus` 含 `is_final: Option<bool>`；A 转换回填正确；TW/Ft 构建与 golden 不回归
+- [x] `cargo test --locked --all-features` 全绿（含新增 `tests/m13_3_order_status.rs`）；`cargo test --locked` 全绿
+- [x] `cargo clippy --locked --all-targets --all-features -- -D warnings` exit 0；`cargo fmt --all -- --check` exit 0
+- [x] 既有 `tests/a_mock_readonly.rs` 0.5.0 golden 语义不变（除新增字段类型/构造兼容）
+- [x] 文档：`docs/m13-3-a-order-status-mapping.md` + `docs/a-client-api.md` 更新；`trading_protocol` 差异已标注、未新增依赖
+- [x] 未改清单外文件（`scope_check` PASS）；未改他仓/真钱门禁/live/版本号；未 tag/push/publish
 
 ## 4. 证据命令（`evidence_run(M10)`，09:40 CST 后/优先 13:30 后运行）
 
@@ -146,3 +148,10 @@ git diff --stat HEAD   # 核对仅影响文件
   `commit_request(repo="broker_client", milestone="M10", ...)` → main/user 批准 → `commit`（不 push）。
 - 与 a_server 联合：wire 字段名/语义以 plan@stock_broker_a_server M13-3 契约为准；本仓结果回执给 main 与
   a_server lead（`send_message`）。
+
+## 验收记录
+
+- 2026-12-23T13:52:14.500Z **通过** by plan — head 5abcdb2b (dirty)
+  - 依据: git diff --stat HEAD (exit 0)
+  - 说明: M10 验收通过（2026-12-23 22:0x CST）：E2–E11 全量证据 exit 0（test verify E7–E11）；scope_check PASS；接受 Q-M10-001/002 授权的测试文件 drift（tests/m13_3_order_status.rs 新 sha256 a00789075fc019193f16daef51432f6a7e0df899a70e4d1be00c7fa639b6d5ce 已在 verify spawn 用 handoff_note 重锁，仅 492-506 Some(...) 字面量类型修正 + 3 处 rustfmt 纯排版）；接受 src/client/a/mod.rs 中 A-only 路径段编码保留 RFC3986 unreserved `-._~` 的附带改动（修复 ex_monitor 两 fixture 404，TW/Ft/unified 编码不变，已写入 docs/a-client-api.md 与 docs/m13-3-a-order-status-mapping.md）；恢复留痕见 PLAN.md M10 与 Q-broker_client-003。
+
