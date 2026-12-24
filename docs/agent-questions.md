@@ -144,3 +144,40 @@
 
   plan 将在 test verify spawn 时用 handoff_note 接受并重锁 tests/m13_3_order_status.rs 的新 sha256。不要 commit_request；完成后只 alert plan，不要调用 worker_done/退出。
 - resolution: 选 B：授权 todo 对冻结测试 tests/m13_3_order_status.rs 仅做排版。todo 已执行：仅 3 处既有 rustfmt 排版（143/386/771 对应行：need_manual_review 元组、NeedManualReview 元组、assert_eq 折行）+ 已授权的 492-506 Some("...") 字面量修正，未改任何测试名/断言/期望值/语义，未动其他测试文件。tests/m13_3_order_status.rs 新 sha256 = a00789075fc019193f16daef51432f6a7e0df899a70e4d1be00c7fa639b6d5ce；tests/a_mock_readonly.rs 与 tests/unified.rs 保持 handoff 原 hash 不变。全量 evidence E2-E6 全部 exit 0（cargo test --all-features、cargo test、clippy -D warnings、fmt --check、git diff --stat HEAD），M10 已进入 review；plan verify 时用 handoff_note 重锁新 sha256。
+
+## Q-broker_client-M11-001 [closed] to: PLAN
+- from: todo
+- lane: M11
+- date: 2026-12-24
+- blocking: yes（tests/ft_lifecycle.rs 冻结断言互斥，需 plan 裁决并让 test worker 修正测试+handoff sha256 后 todo 才能继续 green。）
+- context: M11 green 实现已基本完成（30/37 tests pass），但 frozen 测试 tests/ft_lifecycle.rs（sha256 e9df931f...）存在互斥路径断言，无法在不改测试/超范围文件的前提下全绿，请裁决并驱动 test worker 修正 + 更新 handoff sha256。
+  
+  冲突 1 —— 路径中 `-` 的编码：
+  - get_order fixture 期望 raw `-`：`get_order_fixture_tracks_partial_fill_increments_to_final` id `C20261224-001` 期望 `/v1/orders/C20261224-001`（L1549/L1622）；`s1c_consumer_partial_fill_watermark_progression`/`cancelled_after_partial`/`unknown_and_regressing_status_fail_closed` 的 `S1C-MOCK-1/2/4` 同样期望 raw `-`（L1811/L1895、L1919/L1957、L2145/L2212）。
+  - 但既有 `encode_path_segment`（src/config.rs，不在 M11 影响文件内）把 `-` 编为 `%2D`；已实测 url::Url::parse 保留 `%2D`，wiremock 收到 `C20261224%2D001` → 404。既有 get_order 行为被 TODO 冻结（「既有 get_order…行为/请求字节不变」），docs/ft-client-contract.md §1 也写 `C-R12-001` 可发为 `C%2DR12%2D001`。要让这些 fixture 过，必须把 get_order 改成不编码 `-`（改 config.rs 或改 get_order 字节），与 TODO 冲突。
+  
+  冲突 2 —— replace 路由 path 用原单 ID 还是新键（且 `%2D` vs raw `-`）：
+  - `replace_order_routed_posts_trimmed_encoded_route_key_without_account`（L799-848）调用 `replace_order_routed("  sim/sub a+1  ", "C/R1", request{client_order_id:"C/R1-r2"})`，期望 path `/v1/orders/C%2FR1%2Dr2/replace`（= 新键严格编码）。
+  - 但 `replace_order_posts_encoded_path_account_query_and_parses_response`（L704-755）用原单 `C/R1`/新键 `C/R1-r1`，期望 `/v1/orders/C%2FR1/replace`；`s1c_consumer_replace_sync_r_key_and_idempotent_replay_no_double_accounting`（L1962-2056）用原单 `S1C-MOCK-3`/新键 `S1C-MOCK-3-r1`，期望 `/v1/orders/S1C-MOCK-3/replace`（原单、raw `-`）；`s1c_consumer_replace_conflict_does_not_rotate_key_or_degrade`（L2059-2115）用原单 `S1C-MOCK-5`/新键 `S1C-MOCK-5-r1`，期望 `/v1/orders/S1C-MOCK-5/replace`。TODO §0/T2 签名也表明 path 段是原单 `client_order_id` 参数（`POST /v1/orders/{encode_path_segment(id)}/replace`）。
+  - 不存在单个 f(original, new_key) 同时满足上述断言（C 要 strict(new_key)，A 要 strict(original)，J/K 要 raw(original)）。
+  
+  当前实现：strict `encode_path_segment` + path 用原单参数；30/37 通过，7 个失败全部是上述 path 断言（get_order 4 个 + replace 2 个 + replace_order_routed 1 个）。
+  建议（方案 1，推荐，符合 TODO/契约/既有行为）：保持 strict encode_path_segment 与原单 path 语义，由 test worker 修正 ft_lifecycle.rs 中 get_order/S1C/replace_order_routed 的 mock path 与断言为 `%2D` 编码形式（其中 L799-848 改为 `/v1/orders/C%2FR1/replace`），并更新 handoff sha256；todo 不改测试。
+  方案 2：若产品要求 path 保留 raw `-`，需批准修改 `src/config.rs`（超影响文件）或允许改既有 get_order 请求字节，并统一 replace path 语义；请明确选哪条及是否放宽影响文件。
+- options:
+  - A: 方案1 — 保持 strict encode_path_segment + 原单 path，test worker 修正 ft_lifecycle.rs 路径断言为 %2D 形式并更新 handoff sha256
+  - B: 方案2 — 保留 raw `-` 并统一 replace path 语义，批准修改 config.rs/既有 get_order 字节与测试
+- recommendation: 方案 1：保持 strict encode_path_segment（`-`→`%2D`）且 replace path 使用原单 client_order_id 参数；test worker 修正 7 处路径断言（get_order/S1C/replace_order_routed）后重跑 handoff sha256。
+- answer: 选 A（方案 1）：保持严格 `encode_path_segment`（RFC3986 NON_ALPHANUMERIC，`-` → `%2D`，`/` → `%2F`）与 replace path 使用**原单** `client_order_id` 参数语义；不修改 `src/config.rs`，不改既有 `get_order` 请求字节/契约（R12 决定 + TODO/§1 一致）。
+
+  由于 M11 状态 implementing 无法 spawn test worker（red/verify 均被状态机拒绝，同 M10 先例 Q-broker_client-M10-002=B），授权你（todo@broker_client/M11）直接对冻结测试 tests/ft_lifecycle.rs 做**仅路径字面量**修正（不改测试名、断言结构、响应体、调用参数或语义）：
+  1) L802 & L832：`/v1/orders/C%2FR1%2Dr2/replace` → `/v1/orders/C%2FR1/replace`（replace path 是原单 ID）；
+  2) L1549 & L1622：`/v1/orders/C20261224-001` → `/v1/orders/C20261224%2D001`；
+  3) L1811 & L1895：`/v1/orders/S1C-MOCK-1` → `/v1/orders/S1C%2DMOCK%2D1`；
+  4) L1919：`/v1/orders/S1C-MOCK-2` → `/v1/orders/S1C%2DMOCK%2D2`；
+  5) L2000 & L2046：`/v1/orders/S1C-MOCK-3/replace` → `/v1/orders/S1C%2DMOCK%2D3/replace`；
+  6) L2062 & L2103：`/v1/orders/S1C-MOCK-5/replace` → `/v1/orders/S1C%2DMOCK%2D5/replace`；
+  7) L2145：`/v1/orders/S1C-MOCK-4` → `/v1/orders/S1C%2DMOCK%2D4`。
+  （其余路径断言如 `C%2FR1`、`C%2FR1/cancel` 已正确，不动；格式化保持 cargo fmt --check 通过。）
+  修正后执行：`git diff -- tests/ft_lifecycle.rs` 自查仅上述路径字面量变化；重跑并 evidence_run 全量验证（cargo test --locked --no-default-features --features client-ft、--all-features、--locked、clippy -D warnings、fmt --check、git diff --stat HEAD，逐条 exit 0）；报告新 sha256 与 ready 报告；`milestone_complete(M11)`；close Q-broker_client-M11-001（resolution 记：方案 A + plan 授权 todo 仅路径字面量修正，plan 在 verify spawn 用 handoff_note 重锁 tests/ft_lifecycle.rs 新 sha256）。plan 负责 T4 文档待你补全（务必新增 docs/ft-client-contract.md + docs/ft-client-api.md 更新）。不要 commit_request；不要 worker_done/退出，停在本会话等 plan。
+- resolution: 方案 A（Q-broker_client-M11-001=A）已执行：保持 strict encode_path_segment（`-`→`%2D`、`/`→`%2F`）与 replace path 使用原单 client_order_id；不改 src/config.rs、不改既有 get_order 字节/契约。按 plan 授权仅修 tests/ft_lifecycle.rs 路径字面量（清单 12 处字面量/14 行：L802&832、L1549&1622、L1811&1895、L1919、L2000&2046、L2062&2103、L2145），未改测试名/断言结构/响应体/调用参数/语义；新 sha256=626d3ecdde208a9651c96ca18abc2a7b7714b6666d0f066ebc014dfbfafdfa3e（plan verify 时以 handoff_note 重锁）。全量 evidence E2–E7 exit 0；scope_check PASS；TODO-M11 仅由 workflow milestone_claim 写入 status: implementing。
