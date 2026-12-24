@@ -24,10 +24,17 @@ async fn validate(token: String, account: &str, mut order: SubmitOrderRequest)
 }
 ```
 
-默认 `allow_writes=false`。客户端会在发送 HTTP 前拒绝非模拟提交和撤单，返回
-`Error::InvalidRequest`。显式调用 `with_allow_writes(true)` 只能打开客户端开关。
+默认 `allow_writes=false`。客户端会在发送 HTTP 前拒绝非模拟提交、撤单与改单，返回
+`Error::InvalidRequest`（零 HTTP）。`submit_order`/`submit_order_routed` 的 `dry_run=true`
+始终允许；`dry_run=false` 及 `cancel_order`/`cancel_order_routed`/`replace_order`/`replace_order_routed`
+必须 `with_allow_writes(true)`（无 dry-run 例外）。显式调用 `with_allow_writes(true)` 只能打开客户端开关。
 服务端独立检查权限，M8/M13 仅支持只读及模拟校验，非模拟写入仍应拒绝。
 模拟响应只代表校验结果，不能据此记作成交。
+
+> M11 新增的 `replace_order`/`replace_order_routed`/`cancel_order_routed` 与 typed 部分成交 helper
+> 属于**客户端契约提案 / fixture 对齐**（见 [契约 §3.9/§3.10](ft-client-contract.md)）；对应服务端端点由并行
+> `stock_broker_ft_server` lane 实现，本仓仅以 wiremock/fixture 验证，不联网/不部署，调用方在服务端就绪前
+> 不得据 fixture 视为生产可用。
 
 ## R12 本地 loopback 联调
 
@@ -73,13 +80,57 @@ R12_FT_BASE_URL=http://127.0.0.1:<port> R12_FT_TOKEN=synthetic-r12-token-001 \
 | `get_order` | GET /v1/orders/{client_order_id} | account |
 | `submit_order` | POST /v1/orders | account 和 SubmitOrderRequest |
 | `submit_order_routed` | POST /v1/orders | route_key 和 SubmitOrderRequest（不发 account） |
-| `cancel_order` | POST /v1/orders/{client_order_id}/cancel | account 和 FtCancelOrderRequest |
+| `cancel_order` | POST /v1/orders/{client_order_id}/cancel | account 和 CancelOrderRequest |
+| `cancel_order_routed` | POST /v1/orders/{client_order_id}/cancel | route_key 和 CancelOrderRequest（不发 account） |
+| `replace_order` | POST /v1/orders/{client_order_id}/replace | account 和 ReplaceOrderRequest |
+| `replace_order_routed` | POST /v1/orders/{client_order_id}/replace | route_key 和 ReplaceOrderRequest（不发 account） |
 
 `submit_order_routed(route_key, &request)` 先去掉 `route_key` 首尾空白，再作为查询值百分号编码发送
 `POST /v1/orders?route_key=<encoded>`；服务端据此解析唯一虚拟子账户，因此**不发送 `account`**（即使设置了默认账户）。
 空/空白 `route_key` 以及只读客户端上的 `dry_run=false` 提交都会在发送 HTTP 前返回 `Error::InvalidRequest`（零 HTTP）；
 `dry_run=true` 始终允许，真实写入需 `with_allow_writes(true)`。既有 `submit_order(account, &request)` 与 `cancel_order`
 的签名、行为及请求字节保持不变。
+
+`cancel_order_routed`、`replace_order`、`replace_order_routed` 同样在 `allow_writes=false` 时零 HTTP 拒绝；
+路径段使用严格 `encode_path_segment`（`-`→`%2D`、`/`→`%2F`）编码**原单** `client_order_id`；路由变体先 trim
+`route_key` 再百分号编码，且不发 `account`。客户端先做 fail-closed 输入校验（零 HTTP）：空白原单 ID /
+route_key / 新替换键、replace 无正的 `new_price_e8`/`new_quantity_e8` 变更、`attempt > 4`、新键等于原单 ID、
+缺 account。POST 不自动重试、不自动降级为 cancel+submit、不自动换键；响应 `replayed: true` /
+`accepted: false` 原样返回，交由调用方对账。
+
+## 订单状态与部分成交 helper
+
+`FtOrderState`（`Submitted` / `PartiallyFilled` / `Filled` / `Cancelled` / `Rejected` / `Unspecified`）
+与 `FtOrderState::parse` 兼容 `ORDER_STATUS_*`（trim 空白、大小写不敏感，未知/空 → `None`）：
+
+- `is_final()` 仅 `Filled`/`Cancelled`/`Rejected` 为 `true`；未知、`Unspecified`、空一律 `false`（fail-closed）。
+- `is_partially_filled()` 仅 `PartiallyFilled` 为 `true`；`is_working()` 为 `Submitted`/`PartiallyFilled`。
+
+`OrderUpdate` 与 `QueryOrderResponse` 提供同名 helper：
+
+| helper | 语义 |
+|---|---|
+| `state()` | `Option<FtOrderState>`；未知/空为 `None` |
+| `is_final()` / `is_partially_filled()` | 基于 `state()`；未知不判终态 |
+| `filled_quantity_e8()` | 缺失/负值 → `None` |
+| `remaining_quantity_e8(ordered)` | `ordered <= 0`、`filled` 缺失/为负、或 `filled > ordered` → `None`（不伪造余量） |
+| `filled_delta_e8(previous)` | `previous < 0` 或 `filled` 缺失/为负/回退（`filled < previous`）→ `None`；否则 `Some(filled - previous)` |
+
+两结构另有 additive 可选字段 `quantity_e8` / `remaining_quantity_e8`（serde default + 缺省省略；旧响应缺省
+`None` 且不重复进入 `extra`），既有字段/序列化 golden 不变。
+
+## 消费方说明（ft_slicing S1-C / S1-B2）
+
+- **只读观察/父单跟踪**：mock 腿与父单控制观察使用只读客户端（`can_write() == false`），仅
+  `list_orders`/`get_order`，不产生任何写请求；`parent_id`/`child_id` 原样读取。
+- **部分成交增量水位对账**：轮询 `get_order` 用 `filled_quantity_e8()` + `filled_delta_e8(watermark)`；
+  仅在正增量时推进水位与记账，重复终态轮询 delta=`Some(0)` 不重复计数；未知/`Unspecified` 状态按
+  非终态 fail-closed，继续查询而非当作完成；回退/超量（`filled > ordered`）返回 `None` 不伪造数据。
+- **撤改同步（`-r<n>` 新键）**：改单使用确定性替换键（如原单 ID + `-r1`）；同键同 payload 重放返回
+  `replayed: true`，消费方不得重复记账；`accepted: false`（如终态拒绝 `order_terminal`）按拒绝处理；
+  撤单/终态后 `filled_delta_e8(watermark)` 应为 `0`，不虚构新成交。
+- **幂等冲突/错误**：`409 idempotency_conflict`、`403 write_not_approved`、`422 route_error`/`limit_exceeded`
+  映射为 `Error::Api`；客户端/消费方不得换键重试或降级为 cancel+submit，应按原键查单核对。
 
 `BrokerClient` 提供统一兼容层。使用 `with_default_account` 设置默认账户标签。
 需要扩展字段时调用上表中的固有方法。价格和数量使用放大 10⁸ 倍的整数，日期使用东八区交易日 YYYYMMDD。
