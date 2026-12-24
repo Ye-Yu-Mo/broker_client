@@ -1,4 +1,6 @@
 ---
+sha: 5a258b332c0e3033695a43a0e3d5c8394a68dc0f
+status: accepted
 tdd: true
 ---
 
@@ -130,16 +132,16 @@ tdd: true
 
 ## 验收标准
 
-- [ ] `FtOrderState::parse` 与 `is_final`/`is_partially_filled` 矩阵正确；未知/`UNSPECIFIED`/空不判终态（fail-closed）
-- [ ] `OrderUpdate`/`QueryOrderResponse` helper 对缺失/负值/回退/`filled>ordered` 返回 `None` 或 `false`，不伪造余量/增量
-- [ ] `allow_writes=false` 下 `replace_order`/`replace_order_routed`/`cancel_order_routed` 返回 `Error::InvalidRequest` 且零 HTTP
-- [ ] 请求校验负例零 HTTP；正例 wiremock 校验 method/path/query/body；`replayed:true`/`accepted:false` 解析正确
-- [ ] 409 `idempotency_conflict`/403 `write_not_approved`/422 `route_error` 映射正确；5xx 不自动重试；无自动降级/换键
-- [ ] S1-C fixture 覆盖部分成交增量/撤改同步（`-r<n>`）/幂等回放/未知状态 fail-closed
-- [ ] `cargo test --locked --no-default-features --features client-ft`、`cargo test --locked --all-features`、`cargo test --locked` 全绿
-- [ ] `cargo clippy --locked --all-targets --all-features -- -D warnings` exit 0；`cargo fmt --all -- --check` exit 0
-- [ ] 既有 ft/unified golden 不变；`Cargo.toml` 仅新增 `[[test]] ft_lifecycle`（无依赖/features/版本改动）
-- [ ] 文档 `docs/ft-client-contract.md` + `docs/ft-client-api.md` 更新；未改清单外文件（`scope_check` PASS）；未改他仓/live/PAUSE/ARM；未 tag/push/publish/部署
+- [x] `FtOrderState::parse` 与 `is_final`/`is_partially_filled` 矩阵正确；未知/`UNSPECIFIED`/空不判终态（fail-closed）
+- [x] `OrderUpdate`/`QueryOrderResponse` helper 对缺失/负值/回退/`filled>ordered` 返回 `None` 或 `false`，不伪造余量/增量
+- [x] `allow_writes=false` 下 `replace_order`/`replace_order_routed`/`cancel_order_routed` 返回 `Error::InvalidRequest` 且零 HTTP
+- [x] 请求校验负例零 HTTP；正例 wiremock 校验 method/path/query/body；`replayed:true`/`accepted:false` 解析正确
+- [x] 409 `idempotency_conflict`/403 `write_not_approved`/422 `route_error` 映射正确；5xx 不自动重试；无自动降级/换键
+- [x] S1-C fixture 覆盖部分成交增量/撤改同步（`-r<n>`）/幂等回放/未知状态 fail-closed
+- [x] `cargo test --locked --no-default-features --features client-ft`、`cargo test --locked --all-features`、`cargo test --locked` 全绿
+- [x] `cargo clippy --locked --all-targets --all-features -- -D warnings` exit 0；`cargo fmt --all -- --check` exit 0
+- [x] 既有 ft/unified golden 不变；`Cargo.toml` 仅新增 `[[test]] ft_lifecycle`（无依赖/features/版本改动）
+- [x] 文档 `docs/ft-client-contract.md` + `docs/ft-client-api.md` 更新；未改清单外文件（`scope_check` PASS）；未改他仓/live/PAUSE/ARM；未 tag/push/publish/部署
 
 ## 4. 证据命令（`evidence_run(M11)`，09:40 CST 后运行）
 
@@ -165,3 +167,10 @@ git diff --stat HEAD   # 核对仅影响文件
 - TDD：plan spawn `test` red（lane）→ todo green → test verify → plan 验收 →
   `commit_request(repo="broker_client", milestone="M11", ...)` → main/user 批准 → `commit`（不 push）。
 - 与 ft_slicing/并行 broker 服务解耦：接口契约以本文与 `docs/ft-client-contract.md` 为准；消费仓升级 pin/接线另立。
+
+## 验收记录
+
+- 2026-12-24T02:27:43.128Z **通过** by plan — head 5a258b33 (dirty)
+  - 依据: git diff --stat HEAD (exit 0)
+  - 说明: M11 验收通过（2026-12-24 10:27 CST）：E2–E13 全量证据 exit 0（todo green E2–E7 + test verify E8–E13）；scope_check PASS；接受 Q-broker_client-M11-001=A 授权下的 tests/ft_lifecycle.rs 路径字面量 drift（新 sha256 626d3ecdde208a9651c96ca18abc2a7b7714b6666d0f066ebc014dfbfafdfa3e，verify spawn 已用 handoff_note 重锁；仅路径 %2D/原单形式，断言语义未变）；FtClient replace/cancel_routed/部分成交/查询 + 写门/幂等 fail-closed 全部按 TODO-M11 验收；replace/cancel_routed 为客户端契约提案（ft_server 并行实现），本 M fixture-only 不联网/不部署/不真钱；未改版本/CHANGELOG/既有测试/他仓。
+

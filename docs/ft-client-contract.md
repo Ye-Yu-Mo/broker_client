@@ -23,9 +23,14 @@
 - **写门（双层）**：
   1. 客户端：`FtClient` 默认 `allow_writes=false`。`submit_order` 当 `dry_run=false` 且
      `allow_writes=false` 时直接 `Error::InvalidRequest`，**不发任何 HTTP 请求**；`dry_run` 缺省
-     **true**；`dry_run=true` 可随时调用（只读校验路径）。`cancel_order` 必须 `allow_writes=true`。
+     **true**；`dry_run=true` 可随时调用（只读校验路径）。`cancel_order`、`cancel_order_routed`、
+     `replace_order`、`replace_order_routed` 必须 `allow_writes=true`（**无 dry-run 例外**）；
+     否则直接 `Error::InvalidRequest` 且零 HTTP。
   2. server：`WriteGate`（`trading_mode=sim_live` + 显式批准）仍是最终裁决；`simulation_only=true`
      不可关闭；未批准返回 `403 write_not_approved`。客户端不放宽 server 门。
+- **M11 客户端契约提案（fixture 对齐）**：§3.9 `replace` 与 §3.10 `cancel?route_key=` 是
+  `broker_client` M11 先行的**客户端契约提案**；对应服务端端点由并行 `stock_broker_ft_server`
+  lane 另行落。本仓仅用 wiremock/fixture 验证，不依赖真服务、不联网、不部署。
 
 ## 2. 公共编码约定（与 `trading_protocol` v1 / M6 wire 一致）
 
@@ -192,6 +197,106 @@
 ```
 
 `accepted=false` 表示未受理（终态回放/无 sysno/未批准等，看 `code`/`message`）。
+`POST /v1/orders/{client_order_id}/cancel` 也支持 `?route_key=<key>`（见 §3.10）。
+
+### 3.9 `POST /v1/orders/{client_order_id}/replace?account=<label>`（或 `?route_key=<key>`）
+
+> **客户端契约提案 / fixture 对齐（M11）**：服务端端点由并行 `stock_broker_ft_server` lane 实现；
+> 本仓仅用 wiremock/fixture 验证，不联网/不部署。
+
+- 路径段 `{client_order_id}` 是**被替换的原单 ID**，沿用 `encode_path_segment` 严格 percent-encode
+  （`-` → `%2D`、`/` → `%2F`）；account 变体发 `?account=<encoded>`，路由变体先 trim `route_key`
+  再发 `?route_key=<encoded>`，**不发 `account`**（即使配置了默认账户）。
+- 请求体 `ReplaceOrderRequest`：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|:---:|---|
+| `client_order_id` | string | 是 | 新确定性替换键（如原单 ID 加 `-r<n>`），trim 后非空且不得等于原单 ID |
+| `new_price_e8` | int64 | 否 | 新限价（e8）；出现时必须 > 0 |
+| `new_quantity_e8` | int64 | 否 | 新数量（e8）；出现时必须 > 0 |
+| `attempt` | uint32 | 否 | 重试序号；客户端校验 `0..=4` |
+| `reason` | string | 否 | 替换原因 |
+
+  `new_price_e8` 与 `new_quantity_e8` 至少一个存在且为正（缺失/≤0/均为空 → 客户端
+  `Error::InvalidRequest` 零 HTTP）；上述输入校验（空/空白原单 ID 或新键、新键==原单 ID、无有效变更、
+  `attempt > 4`、缺 account、空白 `route_key`）全部在发送 HTTP 前 fail-closed。
+
+- 响应 `ReplaceOrderResponse`：
+
+```json
+{
+  "client_order_id": "C20261224-001-r1",
+  "replaced_client_order_id": "C20261224-001",
+  "accepted": true,
+  "replayed": false,
+  "status": "ORDER_STATUS_SUBMITTED",
+  "status_text": "6111",
+  "filled_quantity_e8": 0,
+  "filled_avg_price_e8": null,
+  "order_no": "12346",
+  "http_status": 200,
+  "code": "0",
+  "message": "replaced",
+  "ts_ms": 1765950000456,
+  "currency": "CURRENCY_CNY"
+}
+```
+
+| 字段 | 类型 | 缺省 | 说明 |
+|---|---|---|---|
+| `client_order_id` | string | 必填 | 服务端回显的新替换键 |
+| `replaced_client_order_id` | string? | 省略 | 被替换的原单 ID |
+| `accepted` | bool | 必填 | 是否受理；`false` 仍是 200 响应，由调用方看 `code`/`message` |
+| `replayed` | bool | `false` | `true` 表示同一替换键的幂等回放，**不得重复记账**；序列化恒输出 |
+| `status` | string | 必填 | 订单状态枚举串（语义见 §3.10） |
+| `status_text` | string? | 省略 | 原始券商状态码 |
+| `filled_quantity_e8` / `filled_avg_price_e8` | int64? | 省略 | 成交数量/均价（e8） |
+| `order_no` | string? | 省略 | 券商订单号 |
+| `http_status` / `code` / `message` / `ts_ms` / `currency` | 可选 | 省略 | 见 §3.6 同名字段 |
+| 未知字段 | any | — | 保留在 `extra`（`flatten`） |
+
+- **幂等/重试**：POST **不自动重试**（即使 `ClientConfig.retry > 0`），客户端**不自动降级**为
+  `cancel + submit`、**不自动换键**；`replayed` / `accepted` 原样返回给调用方。
+
+### 3.10 `POST /v1/orders/{client_order_id}/cancel?route_key=<key>` 与部分成交/终态语义
+
+> **客户端契约提案 / fixture 对齐（M11）**：路由撤单端点由并行 `stock_broker_ft_server` lane
+> 实现；本仓仅用 wiremock/fixture 验证，不联网/不部署。
+
+- `cancel_order_routed(route_key, client_order_id, &CancelOrderRequest)`：路径为
+  `POST /v1/orders/{encode_path_segment(client_order_id)}/cancel?route_key=<encoded>`；`route_key`
+  先 trim 后编码；**不发 `account`**；空白 `route_key` / 空白原单 ID 在 HTTP 前返回
+  `Error::InvalidRequest`。请求/响应体与 §3.8 `cancel_order` 相同（既有 `cancel_order` 签名与请求
+  字节不变）。`accepted=false`（如终态回放 `code=terminal_replay`）按普通响应解析，不视为传输错误。
+- **部分成交/终态语义**（`OrderUpdate` / `QueryOrderResponse` / `ReplaceOrderResponse.status`）：
+
+| 状态枚举 | `is_final` | `is_partially_filled` | `is_working` |
+|---|:---:|:---:|:---:|
+| `ORDER_STATUS_SUBMITTED` | false | false | true |
+| `ORDER_STATUS_PARTIALLY_FILLED` | false | true | true |
+| `ORDER_STATUS_FILLED` | true | false | false |
+| `ORDER_STATUS_CANCELLED` | true | false | false |
+| `ORDER_STATUS_REJECTED` | true | false | false |
+| `ORDER_STATUS_UNSPECIFIED` | false | false | false |
+| 未知 / 空 / 空白 | false (`None`) | false | false |
+
+  - `FtOrderState::parse` 接受 `ORDER_STATUS_*`，trim 空白且大小写不敏感；未知/空 → `None`。
+  - `state()` 返回 `Option<FtOrderState>`；`is_final()` 对未知/`Unspecified`/空一律 `false`
+    （fail-closed，不误判终态）；`is_partially_filled()` 仅在 `PartiallyFilled` 为 `true`。
+  - `filled_quantity_e8()`：缺失或负值 → `None`。
+  - `remaining_quantity_e8(ordered)`：`ordered <= 0`、`filled` 缺失/为负、或 `filled > ordered`
+    → `None`（不伪造余量），否则 `Some(ordered - filled)`。
+  - `filled_delta_e8(previous)`：`previous < 0`、`filled` 缺失/为负、或 `filled < previous`
+    （回退）→ `None`；否则 `Some(filled - previous)`。供 S1-C 增量水位对账：重复终态轮询
+    delta 为 `Some(0)`，不重复记账；撤单/终态回放不得虚构新成交。
+- **additive 可选字段**（不破坏旧响应）：`OrderUpdate` 与 `QueryOrderResponse` 新增
+  `quantity_e8: Option<i64>` 与 `remaining_quantity_e8: Option<i64>`，serde default + 缺省省略；
+  旧响应缺省 `None`，且不会重复落入 `extra`；`extra` 仍保留未知字段。
+- **幂等/错误 fail-closed**：`409 idempotency_conflict`（同键不同 payload）、
+  `403 write_not_approved`、`422 route_error` / `limit_exceeded` 走既有 `Error::Api` 映射
+  （`status: Some(http_status)`，`detail` 原样）；5xx 带错误体映射 `Error::Api`、非 JSON 5xx
+  保留 `Error::Http`；传输失败 → `Error::Transport`。replace/cancel POST **均不自动重试**，
+  不降级、不换键；调用方按原键查单/对账。
 
 ## 4. `OrderUpdate`（`GET /v1/orders` 列表项）
 

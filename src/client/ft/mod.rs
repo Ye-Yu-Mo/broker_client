@@ -10,10 +10,19 @@
 //! [`FtClient`] starts read-only (`allow_writes=false`):
 //! - [`FtClient::submit_order`] with `dry_run=true` is always allowed;
 //!   `dry_run=false` requires [`FtClient::with_allow_writes`]`(true)`.
-//! - [`FtClient::cancel_order`] always requires `allow_writes=true`.
+//! - [`FtClient::cancel_order`], [`FtClient::cancel_order_routed`],
+//!   [`FtClient::replace_order`] and [`FtClient::replace_order_routed`] always
+//!   require `allow_writes=true` (no dry-run exception).
 //!
 //! Gate rejections return [`Error::InvalidRequest`] without sending any HTTP
 //! request. The server-side write gate remains the final authority.
+//!
+//! # Replace / routed cancel
+//!
+//! Replace and cancel are writes that are never retried automatically, never
+//! degraded to `cancel` + `submit`, and never re-keyed on failure. Callers
+//! supply a deterministic replacement key (`-r<n>`) and must inspect
+//! `replayed` / `accepted` on the typed response.
 
 pub mod types;
 
@@ -73,8 +82,10 @@ impl FtClient {
         }
     }
 
-    /// Enables or disables real writes (`submit_order` with `dry_run=false`
-    /// and `cancel_order`). Defaults to `false`.
+    /// Enables or disables real writes (`submit_order` with `dry_run=false`,
+    /// `submit_order_routed` with `dry_run=false`, `cancel_order`,
+    /// `cancel_order_routed`, `replace_order` and `replace_order_routed`).
+    /// Defaults to `false`.
     pub fn with_allow_writes(mut self, allow_writes: bool) -> Self {
         self.allow_writes = allow_writes;
         self
@@ -258,6 +269,107 @@ impl FtClient {
         self.post(&path, request).await
     }
 
+    /// `POST /v1/orders/{client_order_id}/cancel?route_key=<route_key>` — cancel
+    /// routed by `route_key`.
+    ///
+    /// Always requires `allow_writes=true`; otherwise returns
+    /// [`Error::InvalidRequest`] with zero HTTP requests. `route_key` is
+    /// trimmed and percent-encoded; a blank `route_key` or blank order id is
+    /// rejected before any HTTP request. No `account` parameter is sent.
+    pub async fn cancel_order_routed(
+        &self,
+        route_key: &str,
+        client_order_id: &str,
+        request: &CancelOrderRequest,
+    ) -> Result<CancelOrderResponse> {
+        if !self.allow_writes {
+            return Err(Error::InvalidRequest(
+                "FT write gate: cancel_order_routed requires allow_writes=true".to_owned(),
+            ));
+        }
+        let route_key = route_key.trim();
+        if route_key.is_empty() {
+            return Err(Error::InvalidRequest(
+                "FT route_key is required and must not be blank".to_owned(),
+            ));
+        }
+        if client_order_id.trim().is_empty() {
+            return Err(Error::InvalidRequest(
+                "FT client_order_id is required and must not be blank".to_owned(),
+            ));
+        }
+        let path = format!(
+            "/v1/orders/{}/cancel?route_key={}",
+            encode_path_segment(client_order_id),
+            encode_query_value(route_key)
+        );
+        self.post(&path, request).await
+    }
+
+    /// `POST /v1/orders/{client_order_id}/replace?account=<label>` — replace
+    /// an order with a new deterministic replacement key.
+    ///
+    /// Always requires `allow_writes=true`; otherwise returns
+    /// [`Error::InvalidRequest`] with zero HTTP requests. Inputs are validated
+    /// before any HTTP request (blank ids, new key equal to the original id,
+    /// no positive price/quantity change, `attempt > 4`, missing account).
+    /// The request is never retried, degraded to cancel+submit or re-keyed.
+    pub async fn replace_order(
+        &self,
+        account: Option<&str>,
+        client_order_id: &str,
+        request: &ReplaceOrderRequest,
+    ) -> Result<ReplaceOrderResponse> {
+        if !self.allow_writes {
+            return Err(Error::InvalidRequest(
+                "FT write gate: replace_order requires allow_writes=true".to_owned(),
+            ));
+        }
+        let account = resolve_account(account, self.default_account.as_deref())?;
+        validate_replace_request(client_order_id, request)?;
+        let path = format!(
+            "/v1/orders/{}/replace?account={}",
+            encode_path_segment(client_order_id),
+            encode_query_value(account)
+        );
+        self.post(&path, request).await
+    }
+
+    /// `POST /v1/orders/{client_order_id}/replace?route_key=<route_key>` —
+    /// replace an order routed by `route_key`.
+    ///
+    /// Always requires `allow_writes=true`; otherwise returns
+    /// [`Error::InvalidRequest`] with zero HTTP requests. `route_key` is
+    /// trimmed and percent-encoded; a blank `route_key` is rejected before any
+    /// HTTP request and no `account` parameter is sent. See
+    /// [`FtClient::replace_order`] for request validation and idempotency
+    /// semantics.
+    pub async fn replace_order_routed(
+        &self,
+        route_key: &str,
+        client_order_id: &str,
+        request: &ReplaceOrderRequest,
+    ) -> Result<ReplaceOrderResponse> {
+        if !self.allow_writes {
+            return Err(Error::InvalidRequest(
+                "FT write gate: replace_order_routed requires allow_writes=true".to_owned(),
+            ));
+        }
+        let route_key = route_key.trim();
+        if route_key.is_empty() {
+            return Err(Error::InvalidRequest(
+                "FT route_key is required and must not be blank".to_owned(),
+            ));
+        }
+        validate_replace_request(client_order_id, request)?;
+        let path = format!(
+            "/v1/orders/{}/replace?route_key={}",
+            encode_path_segment(client_order_id),
+            encode_query_value(route_key)
+        );
+        self.post(&path, request).await
+    }
+
     fn default_account_or_error(&self) -> Result<&str> {
         self.default_account
             .as_deref()
@@ -277,6 +389,52 @@ fn resolve_account<'a>(explicit: Option<&'a str>, default: Option<&'a str>) -> R
         .filter(|account| !account.is_empty())
         .or_else(|| default.filter(|account| !account.is_empty()))
         .ok_or_else(|| Error::InvalidRequest("account is required".to_owned()))
+}
+
+/// Fail-closed client-side validation for replace requests (zero HTTP).
+fn validate_replace_request(original_id: &str, request: &ReplaceOrderRequest) -> Result<()> {
+    let original = original_id.trim();
+    if original.is_empty() {
+        return Err(Error::InvalidRequest(
+            "FT client_order_id is required and must not be blank".to_owned(),
+        ));
+    }
+    let new_key = request.client_order_id.trim();
+    if new_key.is_empty() {
+        return Err(Error::InvalidRequest(
+            "FT replace client_order_id (new key) is required and must not be blank".to_owned(),
+        ));
+    }
+    if new_key == original {
+        return Err(Error::InvalidRequest(
+            "FT replace client_order_id must differ from the original order id".to_owned(),
+        ));
+    }
+    if request.new_price_e8.is_some_and(|price| price <= 0) {
+        return Err(Error::InvalidRequest(
+            "FT replace new_price_e8 must be positive when present".to_owned(),
+        ));
+    }
+    if request
+        .new_quantity_e8
+        .is_some_and(|quantity| quantity <= 0)
+    {
+        return Err(Error::InvalidRequest(
+            "FT replace new_quantity_e8 must be positive when present".to_owned(),
+        ));
+    }
+    if request.new_price_e8.is_none() && request.new_quantity_e8.is_none() {
+        return Err(Error::InvalidRequest(
+            "FT replace requires a positive new_price_e8 or new_quantity_e8".to_owned(),
+        ));
+    }
+    if request.attempt.is_some_and(|attempt| attempt > 4) {
+        return Err(Error::InvalidRequest(format!(
+            "FT replace attempt must be within 0..=4, got {}",
+            request.attempt.unwrap_or_default()
+        )));
+    }
+    Ok(())
 }
 
 /// Envelope `{"error": {"code", "message", "detail"}}` documented in
@@ -525,6 +683,8 @@ fn query_response_to_unified(response: QueryOrderResponse) -> OrderStatus {
         message,
         ts_ms,
         currency,
+        quantity_e8: _,
+        remaining_quantity_e8: _,
         extra,
     } = response;
     let mut merged = extra;

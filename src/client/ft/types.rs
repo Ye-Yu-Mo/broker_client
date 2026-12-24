@@ -32,6 +32,60 @@ pub const ORDER_STATUS_CANCELLED: &str = "ORDER_STATUS_CANCELLED";
 /// Enum string: order status unspecified (`ORDER_STATUS_UNSPECIFIED`).
 pub const ORDER_STATUS_UNSPECIFIED: &str = "ORDER_STATUS_UNSPECIFIED";
 
+/// Typed order lifecycle state derived from an FT order status string.
+///
+/// Unknown, empty or unrecognised status codes never map to a state
+/// (`FtOrderState::parse` returns `None`), so callers fail closed instead of
+/// treating an ambiguous order as terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FtOrderState {
+    /// Order accepted and working (`ORDER_STATUS_SUBMITTED`).
+    Submitted,
+    /// Order working with a partial fill (`ORDER_STATUS_PARTIALLY_FILLED`).
+    PartiallyFilled,
+    /// Order fully filled (`ORDER_STATUS_FILLED`).
+    Filled,
+    /// Order cancelled (`ORDER_STATUS_CANCELLED`).
+    Cancelled,
+    /// Order rejected (`ORDER_STATUS_REJECTED`).
+    Rejected,
+    /// Status unspecified by the server (`ORDER_STATUS_UNSPECIFIED`).
+    Unspecified,
+}
+
+impl FtOrderState {
+    /// Parses an `ORDER_STATUS_*` code, tolerating surrounding whitespace and
+    /// ASCII case differences. Unknown or blank codes return `None`.
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_uppercase().as_str() {
+            "ORDER_STATUS_SUBMITTED" => Some(Self::Submitted),
+            "ORDER_STATUS_PARTIALLY_FILLED" => Some(Self::PartiallyFilled),
+            "ORDER_STATUS_FILLED" => Some(Self::Filled),
+            "ORDER_STATUS_CANCELLED" => Some(Self::Cancelled),
+            "ORDER_STATUS_REJECTED" => Some(Self::Rejected),
+            "ORDER_STATUS_UNSPECIFIED" => Some(Self::Unspecified),
+            _ => None,
+        }
+    }
+
+    /// Whether the state is terminal (`Filled`, `Cancelled` or `Rejected`).
+    ///
+    /// `Unspecified` is never terminal.
+    pub fn is_final(self) -> bool {
+        matches!(self, Self::Filled | Self::Cancelled | Self::Rejected)
+    }
+
+    /// Whether the order is currently partially filled.
+    pub fn is_partially_filled(self) -> bool {
+        matches!(self, Self::PartiallyFilled)
+    }
+
+    /// Whether the order is still working (`Submitted` or `PartiallyFilled`).
+    pub fn is_working(self) -> bool {
+        matches!(self, Self::Submitted | Self::PartiallyFilled)
+    }
+}
+
 /// Enum string: submit accepted (`SUBMIT_OUTCOME_ACCEPTED`).
 pub const SUBMIT_OUTCOME_ACCEPTED: &str = "SUBMIT_OUTCOME_ACCEPTED";
 /// Enum string: submit rejected (`SUBMIT_OUTCOME_REJECTED`).
@@ -259,9 +313,64 @@ pub struct OrderUpdate {
     /// Currency enum string.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
+    /// Additive: ordered quantity in e8 units, when reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity_e8: Option<i64>,
+    /// Additive: remaining quantity in e8 units, when reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining_quantity_e8: Option<i64>,
     /// Unknown fields preserved for forward compatibility.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+impl OrderUpdate {
+    /// Typed lifecycle state; `None` for unknown/blank status codes (fail-closed).
+    pub fn state(&self) -> Option<FtOrderState> {
+        FtOrderState::parse(&self.status)
+    }
+
+    /// Whether the order is in a terminal state; unknown/`Unspecified` → `false`.
+    pub fn is_final(&self) -> bool {
+        self.state().is_some_and(FtOrderState::is_final)
+    }
+
+    /// Whether the order is partially filled.
+    pub fn is_partially_filled(&self) -> bool {
+        self.state() == Some(FtOrderState::PartiallyFilled)
+    }
+
+    /// Filled quantity in e8 units; negative values fail closed to `None`.
+    pub fn filled_quantity_e8(&self) -> Option<i64> {
+        (self.filled_quantity_e8 >= 0).then_some(self.filled_quantity_e8)
+    }
+
+    /// Remaining quantity for a known ordered quantity, or `None` when the
+    /// inputs are invalid (`ordered <= 0`, missing/negative `filled`, or
+    /// `filled > ordered`) so callers never see a fabricated remainder.
+    pub fn remaining_quantity_e8(&self, ordered_quantity_e8: i64) -> Option<i64> {
+        if ordered_quantity_e8 <= 0 {
+            return None;
+        }
+        let filled = self.filled_quantity_e8()?;
+        if filled > ordered_quantity_e8 {
+            return None;
+        }
+        Some(ordered_quantity_e8 - filled)
+    }
+
+    /// Incremental filled quantity since `previous_filled_e8`, or `None` when
+    /// the watermark or fill is invalid/regressed (fail-closed).
+    pub fn filled_delta_e8(&self, previous_filled_e8: i64) -> Option<i64> {
+        if previous_filled_e8 < 0 {
+            return None;
+        }
+        let filled = self.filled_quantity_e8()?;
+        if filled < previous_filled_e8 {
+            return None;
+        }
+        Some(filled - previous_filled_e8)
+    }
 }
 
 /// `GET /v1/orders` response.
@@ -308,9 +417,64 @@ pub struct QueryOrderResponse {
     /// Currency enum string.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
+    /// Additive: ordered quantity in e8 units, when reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity_e8: Option<i64>,
+    /// Additive: remaining quantity in e8 units, when reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining_quantity_e8: Option<i64>,
     /// Unknown fields preserved for forward compatibility.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+impl QueryOrderResponse {
+    /// Typed lifecycle state; `None` for unknown/blank status codes (fail-closed).
+    pub fn state(&self) -> Option<FtOrderState> {
+        FtOrderState::parse(&self.status)
+    }
+
+    /// Whether the order is in a terminal state; unknown/`Unspecified` → `false`.
+    pub fn is_final(&self) -> bool {
+        self.state().is_some_and(FtOrderState::is_final)
+    }
+
+    /// Whether the order is partially filled.
+    pub fn is_partially_filled(&self) -> bool {
+        self.state() == Some(FtOrderState::PartiallyFilled)
+    }
+
+    /// Filled quantity in e8 units; missing/negative values fail closed to `None`.
+    pub fn filled_quantity_e8(&self) -> Option<i64> {
+        self.filled_quantity_e8.filter(|filled| *filled >= 0)
+    }
+
+    /// Remaining quantity for a known ordered quantity, or `None` when the
+    /// inputs are invalid (`ordered <= 0`, missing/negative `filled`, or
+    /// `filled > ordered`) so callers never see a fabricated remainder.
+    pub fn remaining_quantity_e8(&self, ordered_quantity_e8: i64) -> Option<i64> {
+        if ordered_quantity_e8 <= 0 {
+            return None;
+        }
+        let filled = self.filled_quantity_e8()?;
+        if filled > ordered_quantity_e8 {
+            return None;
+        }
+        Some(ordered_quantity_e8 - filled)
+    }
+
+    /// Incremental filled quantity since `previous_filled_e8`, or `None` when
+    /// the watermark or fill is invalid/regressed (fail-closed).
+    pub fn filled_delta_e8(&self, previous_filled_e8: i64) -> Option<i64> {
+        if previous_filled_e8 < 0 {
+            return None;
+        }
+        let filled = self.filled_quantity_e8()?;
+        if filled < previous_filled_e8 {
+            return None;
+        }
+        Some(filled - previous_filled_e8)
+    }
 }
 
 /// `POST /v1/orders` request body (proto `SubmitOrder` without `schema_version`).
@@ -459,6 +623,78 @@ pub struct CancelOrderResponse {
     /// Event timestamp in epoch milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ts_ms: Option<i64>,
+    /// Unknown fields preserved for forward compatibility.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+/// `POST /v1/orders/{client_order_id}/replace` request body.
+///
+/// `client_order_id` is the caller's new deterministic replacement key (e.g.
+/// the original id with an `-r<n>` suffix); it must differ from the order id
+/// in the URL. At least one of `new_price_e8` / `new_quantity_e8` must be a
+/// positive e8 value. `attempt` is validated by the client to `0..=4`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReplaceOrderRequest {
+    /// New deterministic replacement key (must differ from the original id).
+    #[serde(default)]
+    pub client_order_id: String,
+    /// New limit price in e8 units, when replacing the price.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_price_e8: Option<i64>,
+    /// New quantity in e8 units, when replacing the quantity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_quantity_e8: Option<i64>,
+    /// Retry attempt number (`0..=4`), when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<u32>,
+    /// Replacement reason, when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// `POST /v1/orders/{client_order_id}/replace` response.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReplaceOrderResponse {
+    /// New replacement key echoed by the server.
+    pub client_order_id: String,
+    /// Original order id that was replaced, when reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced_client_order_id: Option<String>,
+    /// Whether the replace request was accepted.
+    pub accepted: bool,
+    /// Whether this response is an idempotent replay of an earlier replace.
+    #[serde(default)]
+    pub replayed: bool,
+    /// Resulting order status enum string.
+    pub status: String,
+    /// Raw broker status text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status_text: Option<String>,
+    /// Filled quantity in e8 units, when reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled_quantity_e8: Option<i64>,
+    /// Filled average price in e8 units, when reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filled_avg_price_e8: Option<i64>,
+    /// Broker order number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order_no: Option<String>,
+    /// Broker HTTP status, when recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub http_status: Option<u16>,
+    /// Broker response code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// Human-readable message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// Event timestamp in epoch milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ts_ms: Option<i64>,
+    /// Currency enum string.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub currency: Option<String>,
     /// Unknown fields preserved for forward compatibility.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
