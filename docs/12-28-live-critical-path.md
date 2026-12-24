@@ -1,0 +1,38 @@
+# 12-28 实盘准备关键路径与演练接口（D206，2026-12-24 14:20 CST）
+
+> 依据：D206（用户 14:20 CST「12-28 实盘继续推进，不要暂停」；D174/D176/D188 paused 口径作废；
+> 准备 ≠ 现在下真钱，真实账户启用/实盘下单/参数切换仍须用户最终批准；不改服务端 live gate、不打印凭证、
+> 不部署——部署走 ops_request → 批准 → ops_apply）。
+> 输入事实：broker_client 当前 HEAD `ec02600`（M1–M11 已交付；M11 = FtClient typed 撤改/部分成交/查询 +
+> 写门/幂等 fail-closed，wiremock/fixture）。本文件为 12-28 live 关键路径与 ops-backlog 清单。
+
+## 1. 12-28 live 关键路径（owner / ETA / 缺口 / 依赖 / 验收 / 回滚）
+
+| # | 关键路径项 | owner | ETA（2026-12-24 CST） | 现状/缺口 | 依赖 | 验收 | 回滚 |
+|---|---|---|---|---|---|---|---|
+| 1 | 两端 typed cancel/replace/部分成交/查询（A+TW） | plan@broker_client / todo@broker_client | M12 立项 14:40；red lane 15:00；green 16:30；verify+accept+commit_request 17:30（最晚 20:00） | AClient 已有 cancel_order/replace_order（先撤后下/mock replace 400）；TwClient 已有 cancel_order/replace_price/replace_quantity（不同时改价量）；**缺口**：A/TW 部分成交/余量/增量 helper、状态 fail-closed 映射、同口径 typed 回归 | a_server M16 is_final（已合）；tw_server 状态枚举（PENDING/SUBMITTED/ACCEPTED/PARTIALLY_FILLED/FILLED/CANCELLED/REJECTED/FAILED/NEED_MANUAL_REVIEW）；M11 模式复用 | `tests/live_readiness.rs` wiremock：A/TW 状态/部分成交/余量/增量矩阵（A live Filled=在途/部成、Confirmed 终态、mock Filled 终态；TW 全状态）、cancel/replace 请求字节/错误映射/既有 golden 不回归 | 仅 additive 方法/字段；revert 本 M commit |
+| 2 | 实盘写门禁默认关（live/真实账户未批准拒绝） | plan@broker_client / todo@broker_client | 随 M12（15:00–17:30） | AClient 仅 `with_mock_only`（默认 false，未默认关 live）；TwClient 无客户端写门；FtClient `allow_writes=false` 已有 | D206；不改服务端 live gate | 默认构造下 A/TW live/真实账户写（non-mock submit、cancel、replace）**零 HTTP** 返回 `Error::InvalidRequest`；需显式 `with_live_writes(true)` + 非空 approval id；mock/dry-run 仍允许；负例/回归全覆盖 | 默认关 fail-closed；revert commit 即回旧行为；服务端 live gate 不改 |
+| 3 | broker_a/broker_tw 协议兼容 + 错误分级 | plan@broker_client / todo@broker_client | 随 M12（15:00–17:30） | 统一 `ErrorClass`（validation/authentication/permission/not_found/idempotency_conflict/limit_exceeded/route_error/rate_limited/server_error/timeout/transport/decode/unknown）+ `is_retryable`/`is_ambiguous`/`is_definite`；写请求不自动重试/不换键；A replace 非原子（新键 `-replaced`）/TW 单字段 replace/replace 400 同时改价量；文档化 mock vs live 语义 | a_server/tw_server 端点契约；M10/M11 文档 | wiremock 错误分级矩阵（400/401/403/404/409/422/429/5xx/timeout/transport/decode）；请求字节/幂等/无自动重试断言；`docs/a-client-api.md`/`docs/tw-client-api.md` 更新 | 仅客户端映射+文档；消费仓未升级前行为不变；revert commit |
+| 4 | 审批与回滚演练接口 | plan@broker_client（客户端接口）+ plan@infra/ops（执行） | 接口随 M12；演练窗口 12-26/27（ops_request 另批） | A `panic/reason`+`resume`+`health_live`、TW `panic`+`resume`+`health` 已有；补 typed live gate 状态查询（`live_write_gate_open()`）与审批缺失拒绝测试；演练脚本/runbook 归 ops | 用户最终批准；ops 审批；a_server/tw_server 控制端点 | 单测/wiremock：审批缺失/空白拒绝、panic/resume typed 调用与错误映射、health/health_live 只读 preflight；ops 演练证据单独归档（本仓不部署） | 不改服务/配置；客户端回滚=revert commit；服务端回滚走 ops rollback（ops_request） |
+| 5 | mock/wiremock/回归 + 消费方 pin | plan@broker_client | 17:30 前同批 | ex_monitor/ft_slicing/console 的 pin/适配另立里程碑（不改他仓）；本仓全量测试/clippy/fmt/scope | 仓内自测；不联网不真钱 | `cargo test --locked --all-features`、`cargo test --locked`、`cargo clippy --locked --all-targets --all-features -- -D warnings`、`cargo fmt --all -- --check`、`scope_check` PASS | revert 本 M commit；不 push/不发版/不部署 |
+
+## 2. broker_client `ops-backlog`（12-28 live 准备仓内待办）
+
+| ID | 事项 | 状态 | 依赖/备注 |
+|---|---|---|---|
+| BC-L1 | A/TW 客户端 live 写门禁默认关（`with_live_writes` + approval id；mock/dry-run 例外） | 待 M12 TDD | D206；不改服务端 live gate |
+| BC-L2 | A/TW typed 部分成交/余量/增量 helper + 状态 fail-closed | 待 M12 TDD | 复用 M10 A `is_final` / M11 `FtOrderState` 模式 |
+| BC-L3 | 统一错误分级（`ErrorClass`/retryable/ambiguous/definite） | 待 M12 TDD | 写请求不自动重试/不换键 |
+| BC-L4 | 协议兼容回归（A replace 非原子/ TW 单字段 replace/ 错误体/幂等） | 待 M12 TDD | wiremock/fixture；不连真服务 |
+| BC-L5 | 审批/回滚演练接口与只读 preflight（panic/resume/health/health_live） | 接口待 M12；演练 ops_request 另批 | 真实账户启用须用户最终批准 |
+| BC-L6 | 消费方 pin/适配（ex_monitor/ft_slicing/console） | 另立（他仓） | M12 合并后各仓自行升级；不自动升级 pin |
+| BC-L7 | 版本/发布（0.5.x tag/publish） | 用户决定 | agent 不 tag/push/publish |
+
+## 3. 安全边界（硬规则）
+
+- 准备 ≠ 现在下真钱：本仓仅本地 wiremock/fixture 单测与文档；**不连接真实账户/非凸/券商、不打印凭证、不部署、
+  不 push/tag/publish**；不改服务端 live gate / live_enabled / PAUSE / ARM。
+- 12-28 真实启用/实盘下单/参数切换须用户最终明确批准（D206）；生产部署与演练操作走
+  `ops_request → 批准 → ops_apply`（ops@infra）。
+- 写请求（A/TW/Ft submit/cancel/replace）永不自动重试/换键/降级；错误不确定（Timeout/Transport/Decode/5xx）
+  标为 ambiguous，由调用方按原键查询对账。

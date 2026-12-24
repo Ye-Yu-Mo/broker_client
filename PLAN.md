@@ -49,6 +49,7 @@
 | M9 | 0.5.0 发布收尾（docs-only：发布 runbook + CHANGELOG 补 `client-ft`/`FtClient` + 文档一致性） | `docs/release-0.5.0.md` 发布 checklist/runbook（预检结果、用户步骤、权限、yank 回滚、下游 pin 顺序）；`CHANGELOG.md` `[0.5.0]` 补 `client-ft`/`FtClient` 新增条目；`docs/a-client-api.md` 旧注记修正 | 见 `TODO-M9.md` 验收标准 | M7 已合并（`339428ae`）；`docs/release-0.5.0.md` §3 缺口清单 |
 | M10 | M13-3（broker_client 侧）：A 股 `Filled`/`Confirmed` typed 状态统一映射 + mock/live 消费方回归（D172；配合 a_server lead） | 消费服务端 additive `is_final`/显式映射（缺失时兼容 fallback）；`a::Order`/统一 `OrderStatus` 显式终态映射（live `Filled`=Working、`Confirmed`=Filled；mock `Filled`=成交终态；中文面板语义不变）；新增 `Order::is_final()` 等 additive API；golden/负例与 mock/live 消费方回归；与 `trading_protocol` 状态枚举差异文档化 | 见 `TODO-M10.md` 验收标准 | D172（root `3e8b79a`）；plan@stock_broker_a_server lead 联合；M13-1/M13-2 契约为前置参考；首跑优先（08:30–09:40 不跑 cargo/evidence，代码/证据 09:40 后优先 13:30 后）；不改真钱门禁/不改 live/不 push |
 | M11 | `FtClient` typed 撤改/部分成交/查询 + 写门/幂等 fail-closed（D188/D176 S1-C 配套；wiremock/fixture） | `FtOrderState` + `OrderUpdate`/`QueryOrderResponse` 状态/部分成交/余量/增量 helper；`ReplaceOrderRequest/Response`、`replace_order`/`replace_order_routed`/`cancel_order_routed`；`allow_writes=false` 零 HTTP 写门；请求校验/409/403/422/5xx 不重试/不自动降级/不换键；S1-C 部分成交与撤改同步 fixture；`Cargo.toml` 仅新增 `[[test]] ft_lifecycle`；文档 `docs/ft-client-contract.md` + `docs/ft-client-api.md` | 见 `TODO-M11.md` 验收标准 | D188（root `528dbff`）第 2 项；D176/Q-root-132=A + ft_slicing execution-contract §9.1；并行 ft_server 端点解耦；不网络/不真钱/不部署/不改他仓 |
+| M12 | 12-28 实盘准备（D206）——A/TW typed cancel/replace/部分成交 + live 写门禁默认关 + 错误分级 + 协议兼容/演练接口 | A/TW `with_live_writes`（默认 false）/`with_live_approval`/`live_write_gate_open` + live 写零 HTTP 拒绝（mock/dry-run/mock 账户例外，`mock_only` 旧行为保持）；A `Order`/TW `TwOrderState`+`OrderRecord` 部分成交/余量/增量 fail-closed helper；`ErrorClass` + `class/is_retryable/is_ambiguous/is_definite`；A/TW 协议兼容/`panic`/`resume`/`health` 演练回归；`tests/live_readiness.rs` wiremock/fixture；`Cargo.toml` 仅新增 `[[test]] live_readiness`；文档 `docs/12-28-live-critical-path.md` + `docs/a-client-api.md` + `docs/tw-client-api.md` | 见 `TODO-M12.md` 验收标准 | D206（用户 2026-12-24 14:20 CST「12-28 实盘继续推进」；准备≠现在下真钱/不改服务端 live gate/不打印凭证/不部署）；不改他仓/pin/版本；不网络/不真钱 |
 
 ## 6. 里程碑详情
 
@@ -469,3 +470,35 @@
   `commit_request`（最晚 12-24 15:00 CST）。
 - 风险 / 回滚：replace/cancel_routed 端点为客户端契约提案（ft_server 并行 lane 另行落）；本 M 仅 wiremock/fixture，
   不视为生产可用；增量 additive 字段/方法，旧响应缺省走 `None`/非终态 fail-closed；回滚 = revert 本 M 提交。
+
+### M12 — 12-28 实盘准备（D206）——A/TW typed cancel/replace/部分成交 + live 写门禁默认关 + 错误分级 + 协议兼容/演练接口
+
+- 背景：D206（用户 2026-12-24 14:20 CST「12-28 实盘继续推进，不要暂停」；D174/D176/D188 paused 口径作废；
+  准备≠现在下真钱，真实账户启用/实盘下单/参数切换仍须用户最终批准；不改服务端 live gate/不打印凭证/不部署）。
+  main 要求 broker_client 恢复 12-28 实盘准备 lane 并更新 PLAN/TODO/ops-backlog/关键路径清单。
+- 目标：
+  1. **live 写门禁默认关（A + TW）**：`with_live_writes(bool)` 默认 false + `with_live_approval(...)` +
+     `live_write_gate_open()`；A 非 mock/dry-run submit、cancel、replace 与 TW 非 mock `submit_stock_order`
+     （含 cancel/replace）默认 `Error::InvalidRequest` 零 HTTP；mock/dry-run/`submit_mock_order`/
+     TW `mock=true`/mock 账户管理仍允许；`with_mock_only(true)` 旧行为保持；既有 wiremock 测试显式 opt-in
+     且请求字节/golden 不变；
+  2. **A/TW typed 部分成交/余量/增量 + 状态 fail-closed**：A `Order::{is_partially_filled,
+     filled_quantity_value, remaining_quantity, filled_delta}`；TW `TwOrderState` parse/is_final/
+     is_partially_filled/is_working + `OrderRecord` 同口径 helper；非法/回退/超量 → `None`/false；
+  3. **统一错误分级**：`ErrorClass`（13 类）+ `Error::class()/is_retryable()/is_ambiguous()/is_definite()`；
+     写 POST 仍不自动重试/不换键；既有 `Error` 变体/Display/重试策略不变；
+  4. **协议兼容 + 演练接口 + 文档**：A replace 非原子/新键/live Filled 在途 vs Confirmed 终态 vs mock Filled；
+     TW 单字段 replace/同时改价量 400/mock vs real；`panic`/`resume`/`health`/`health_live` typed 演练入口；
+     新增 `docs/12-28-live-critical-path.md`（含 ops-backlog BC-L1..L7），更新 `docs/a-client-api.md` +
+     `docs/tw-client-api.md`；
+  5. **测试**：新增 `tests/live_readiness.rs`（feature `client-a` + `client-tw`）wiremock/fixture 覆盖 gate 真值表/
+     helper/错误分级/协议兼容/演练/既有 golden；`Cargo.toml` 仅新增 `[[test]] live_readiness`。
+- 范围边界：影响文件见 `TODO-M12.md`（src/error.rs、src/client/a/{types,mod}.rs、src/client/tw/{types.rs,tw.rs}、
+  tests/live_readiness.rs、tests/a_mock_readonly.rs、tests/unified.rs（仅 live gate opt-in 构造）、Cargo.toml、
+  docs 三文件）；不改他仓/服务端 live gate/凭证/PAUSE/ARM/版本/CHANGELOG；不网络/不真钱/不部署/不 push。
+- 交付物/验收：见 `TODO-M12.md` §1 与验收标准。
+- 滚动计划 / ETA（2026-12-24）：14:40 前 PLAN/TODO-M12/关键路径文档 commit_request → 批准后 commit 并 spawn
+  test(red) lane；15:00 red、16:30 green、17:30 verify+accept+commit_request（最晚 20:00 CST）；
+  12-26/27 演练窗口由 ops_request 另行审批（本仓不部署）。
+- 风险 / 回滚：默认 live 写关闭为 D206 明确行为变更（fail-closed），未 opt-in 调用方会返回 InvalidRequest；
+  mock/dry-run/mock 账户路径不变；回滚=revert 本 M commit；不改服务端/配置/数据。
