@@ -48,6 +48,7 @@
 | M8 | broker-a 模拟盘执行 + 只读账户视图（typed client；D165/Q-root-113=A + Q-root-114=A） | 仅客户端、非破坏增量：`AClient` mock-only 安全模式（`with_mock_only` 默认关，开启后拒绝任何 `mock!=Some(true)` 写请求且零 HTTP）+ `submit_mock_order` typed 便捷入口（校验 client_order_id/account 字符集/价格数量）；幂等查询 `find_order`（404→None）+ `list_orders_query`（status/start/end 过滤；本地记录，不发 `type`）+ `list_mock_accounts`（`GET /v1/mock/accounts`，M15 T2 契约）；只读账户视图 `BrokerAAccountKind::{Live,Mock}` + `BrokerAAccountView`（显式实盘/模拟标识、账户名/掩码、现金/持仓、健康与 halted/live_enabled、as_of；不暴露 token/Cookie/raw/敏感物理账号）；wiremock 契约测试 + 文档 | 见 `TODO-M8.md` 验收标准；**已验收/已提交/已合并**（feature `de87dc21`；merge `c3604654`；TDD red→green→verify 全绿 E1–E9；lane released） | D165（root `4a37d86` Q-root-113=A 定投拆单 broker-a 模拟盘；Q-root-114=A console 只读展示 broker-a 模拟盘/实盘）；server 契约 `stock_broker_a_server` docs/api.md + M15 `docs/dca-mock-broker-a.md`；不碰 THS 实盘参数、不部署、不真钱 |
 | M9 | 0.5.0 发布收尾（docs-only：发布 runbook + CHANGELOG 补 `client-ft`/`FtClient` + 文档一致性） | `docs/release-0.5.0.md` 发布 checklist/runbook（预检结果、用户步骤、权限、yank 回滚、下游 pin 顺序）；`CHANGELOG.md` `[0.5.0]` 补 `client-ft`/`FtClient` 新增条目；`docs/a-client-api.md` 旧注记修正 | 见 `TODO-M9.md` 验收标准 | M7 已合并（`339428ae`）；`docs/release-0.5.0.md` §3 缺口清单 |
 | M10 | M13-3（broker_client 侧）：A 股 `Filled`/`Confirmed` typed 状态统一映射 + mock/live 消费方回归（D172；配合 a_server lead） | 消费服务端 additive `is_final`/显式映射（缺失时兼容 fallback）；`a::Order`/统一 `OrderStatus` 显式终态映射（live `Filled`=Working、`Confirmed`=Filled；mock `Filled`=成交终态；中文面板语义不变）；新增 `Order::is_final()` 等 additive API；golden/负例与 mock/live 消费方回归；与 `trading_protocol` 状态枚举差异文档化 | 见 `TODO-M10.md` 验收标准 | D172（root `3e8b79a`）；plan@stock_broker_a_server lead 联合；M13-1/M13-2 契约为前置参考；首跑优先（08:30–09:40 不跑 cargo/evidence，代码/证据 09:40 后优先 13:30 后）；不改真钱门禁/不改 live/不 push |
+| M11 | `FtClient` typed 撤改/部分成交/查询 + 写门/幂等 fail-closed（D188/D176 S1-C 配套；wiremock/fixture） | `FtOrderState` + `OrderUpdate`/`QueryOrderResponse` 状态/部分成交/余量/增量 helper；`ReplaceOrderRequest/Response`、`replace_order`/`replace_order_routed`/`cancel_order_routed`；`allow_writes=false` 零 HTTP 写门；请求校验/409/403/422/5xx 不重试/不自动降级/不换键；S1-C 部分成交与撤改同步 fixture；`Cargo.toml` 仅新增 `[[test]] ft_lifecycle`；文档 `docs/ft-client-contract.md` + `docs/ft-client-api.md` | 见 `TODO-M11.md` 验收标准 | D188（root `528dbff`）第 2 项；D176/Q-root-132=A + ft_slicing execution-contract §9.1；并行 ft_server 端点解耦；不网络/不真钱/不部署/不改他仓 |
 
 ## 6. 里程碑详情
 
@@ -440,3 +441,31 @@
   red 测试，随后复用同 lane spawn todo(green, red_reviewed=true)；verify 时 plan 用 `handoff_note`
   重锁 `tests/m13_3_order_status.rs` sha256。
 - 风险 / 回滚：增量映射/字段，旧 JSON 缺省走兼容 fallback；默认非 mock 行为不变；回滚 = revert 本 M 提交。
+
+### M11 — `FtClient` typed 撤改/部分成交/查询 + 写门/幂等 fail-closed（D188/D176 S1-C 配套；wiremock/fixture）
+
+- 背景：D188（root `528dbff`，2026-12-24 09:08 CST）要求立即收口 D176 新路径（S1-C 双腿 mock 下单与撤改同步，
+  幂等 fail-closed），并列出 `broker_client` typed `FtClient` cancel/replace/部分成交未立项；ft_slicing
+  `docs/research/dca-plan1-execution-contract.md` §9.1 与 M65/M66 要求所有 broker 调用经 `broker_client`，
+  提供 typed cancel/replace/部分成交/查询（含 `client_order_id` 幂等、`order_no`、`filled_qty`/`remaining_qty`/
+  `avg_fill_price`、终态/在途状态），D111 非凸写例外在 `FtClient` 写路径就绪后关闭。
+- 目标：
+  1. `FtOrderState` 与 `OrderUpdate`/`QueryOrderResponse` typed helper：状态解析、终态/部分成交判断、
+     `remaining_quantity_e8`/`filled_delta_e8` 边界 fail-closed、additive `quantity_e8`/`remaining_quantity_e8`；
+  2. `FtClient` typed 写面：`replace_order`/`replace_order_routed`/`cancel_order_routed`（account/route_key 与
+     `submit_order_routed` 对称），`ReplaceOrderRequest/Response`，写门 `allow_writes=false` 零 HTTP，
+     请求校验 fail-closed，POST 不自动重试/不自动降级 cancel+submit/不换键；
+  3. wiremock/fixture 测试 `tests/ft_lifecycle.rs`（状态/部分成交/余量/撤改同步/幂等回放/错误映射/S1-C fixture）；
+     既有 0.5.0 ft/unified golden 与请求字节不变；
+  4. 文档 `docs/ft-client-contract.md`（replace/cancel_routed/部分成交/幂等，标注 fixture 契约与 ft_server 并行依赖）
+     + `docs/ft-client-api.md` 方法/写门/消费方说明；不 bump 版本/不写 CHANGELOG 版本头。
+- 范围边界：仅 `client-ft`（`src/client/ft/types.rs`、`mod.rs`、`tests/ft_lifecycle.rs`、`Cargo.toml` 仅新增
+  `[[test]] ft_lifecycle`、docs 两文件）；不改他仓/不联网/无真实凭证/不真钱/不 live/不部署/不 push/publish；
+  不做统一 trait 与 A/TW 客户端改造（另立里程碑）；不改现有 `submit_order`/`submit_order_routed`/`cancel_order`
+  签名与请求字节。
+- 交付物/验收：见 `TODO-M11.md` §1 与验收标准。
+- 滚动计划 / ETA（2026-12-24）：09:30 前立项 docs commit + spawn test(red) lane；首跑窗口 08:30–09:40 只写
+  red/fixture 不跑 cargo/evidence，09:40 后跑 green/verify；目标 12-24 12:00 CST 前完成 verify/accept +
+  `commit_request`（最晚 12-24 15:00 CST）。
+- 风险 / 回滚：replace/cancel_routed 端点为客户端契约提案（ft_server 并行 lane 另行落）；本 M 仅 wiremock/fixture，
+  不视为生产可用；增量 additive 字段/方法，旧响应缺省走 `None`/非终态 fail-closed；回滚 = revert 本 M 提交。
