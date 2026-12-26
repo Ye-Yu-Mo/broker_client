@@ -349,7 +349,192 @@ pub enum OrderState {
     NeedManualReview,
 }
 
+/// A fill recorded by the M17 resting mock matching engine.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct RestingMockFill {
+    /// One-based sequence number within the order.
+    pub seq: u64,
+    /// Execution price.
+    pub price: f64,
+    /// Quantity executed in this fill.
+    pub quantity: f64,
+    /// Execution time in epoch milliseconds.
+    pub filled_at_ms: u64,
+}
+
+/// A scope-checked M17 resting mock order returned by GET or match.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RestingMockOrder {
+    /// Client-generated order key.
+    pub client_order_id: String,
+    /// Explicit simulated account reported by M17.
+    pub account: String,
+    /// Stock symbol.
+    pub symbol: String,
+    /// Parent key if the order was submitted with one.
+    pub parent_id: Option<String>,
+    /// Cumulative filled quantity, including every matching pass.
+    pub filled_quantity: f64,
+    /// Fills in sequence order.
+    pub fills: Vec<RestingMockFill>,
+    state: OrderState,
+    is_final: bool,
+}
+
+pub(crate) struct RestingMockExecution {
+    state: OrderState,
+    is_final: bool,
+    filled_quantity: f64,
+    fills: Vec<RestingMockFill>,
+}
+
+impl RestingMockOrder {
+    /// Returns the typed order state. M17 `Confirmed` maps to `Filled`.
+    pub fn state(&self) -> OrderState {
+        self.state
+    }
+
+    /// Returns the server's terminal-state flag.
+    pub fn is_final(&self) -> bool {
+        self.is_final
+    }
+
+    pub(crate) fn from_record(order: Order) -> crate::Result<Self> {
+        let execution = order.resting_execution()?;
+        let parent_id = match order.extra.get("parent_id") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(parent)) if !parent.trim().is_empty() => Some(parent.clone()),
+            _ => return Err(resting_receipt_error("invalid parent_id")),
+        };
+        let (Some(client_order_id), Some(account), Some(symbol)) =
+            (order.client_order_id, order.account, order.symbol)
+        else {
+            return Err(resting_receipt_error("missing order scope"));
+        };
+        Ok(Self {
+            client_order_id,
+            account,
+            symbol,
+            parent_id,
+            filled_quantity: execution.filled_quantity,
+            fills: execution.fills,
+            state: execution.state,
+            is_final: execution.is_final,
+        })
+    }
+}
+
+pub(crate) fn resting_receipt_error(source: &str) -> crate::Error {
+    crate::Error::Decode {
+        body: String::new(),
+        source: format!("invalid resting mock receipt: {source}"),
+    }
+}
+
 impl Order {
+    pub(crate) fn validate_resting_scope(
+        &self,
+        expected_id: Option<&str>,
+        expected_symbol: Option<&str>,
+        expected_account: Option<&str>,
+    ) -> crate::Result<()> {
+        if self.mock != Some(true)
+            || self.dry_run != Some(false)
+            || self.extra["mock_execution"].as_str() != Some("resting")
+        {
+            return Err(resting_receipt_error("expected a resting mock order"));
+        }
+        if !matches!(self.client_order_id.as_deref(), Some(id) if
+            !id.trim().is_empty() && expected_id.is_none_or(|expected| expected == id))
+            || !matches!(self.symbol.as_deref(), Some(symbol) if
+                !symbol.trim().is_empty() && expected_symbol.is_none_or(|expected| expected == symbol))
+            || expected_account.is_some_and(|expected| self.account.as_deref() != Some(expected))
+        {
+            return Err(resting_receipt_error("unexpected order scope"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn resting_execution(&self) -> crate::Result<RestingMockExecution> {
+        // M17 uses this absolute tolerance for matching and replacement.
+        const QTY_EPS: f64 = 1e-9;
+
+        let (state, is_final) = match self.status.as_deref() {
+            Some("Working") => (OrderState::Working, false),
+            Some("PartiallyFilled") => (OrderState::PartiallyFilled, false),
+            Some("Confirmed") => (OrderState::Filled, true),
+            Some("Cancelled") => (OrderState::Cancelled, true),
+            _ => return Err(resting_receipt_error("unknown resting order status")),
+        };
+        if self.is_final != Some(is_final) {
+            return Err(resting_receipt_error("missing or inconsistent is_final"));
+        }
+        let Some(filled_quantity) = self
+            .filled_quantity
+            .filter(|qty| qty.is_finite() && *qty >= 0.0)
+        else {
+            return Err(resting_receipt_error("invalid filled_quantity"));
+        };
+        let Some(quantity) = self.quantity.filter(|qty| qty.is_finite() && *qty > 0.0) else {
+            return Err(resting_receipt_error("invalid quantity"));
+        };
+        let fills = self.decode_fills()?;
+        if (filled_quantity == 0.0) != fills.is_empty()
+            || fills.iter().enumerate().any(|(index, fill)| {
+                fill.seq != index as u64 + 1
+                    || !fill.price.is_finite()
+                    || fill.price <= 0.0
+                    || !fill.quantity.is_finite()
+                    || fill.quantity <= 0.0
+            })
+        {
+            return Err(resting_receipt_error("invalid fill history"));
+        }
+        let total: f64 = fills.iter().map(|fill| fill.quantity).sum();
+        // Allow rounding from decimal JSON and binary summation at large quantities.
+        let fill_tolerance = QTY_EPS.max(4.0 * f64::EPSILON * total.max(filled_quantity));
+        if !total.is_finite() || (total - filled_quantity).abs() > fill_tolerance {
+            return Err(resting_receipt_error(
+                "fill history disagrees with filled_quantity",
+            ));
+        }
+        let consistent = match state {
+            OrderState::Working => filled_quantity == 0.0,
+            // M17 can replace a partially filled order down to the filled
+            // quantity and retain its existing status.
+            OrderState::PartiallyFilled => filled_quantity > 0.0,
+            OrderState::Filled => filled_quantity > 0.0 && filled_quantity + QTY_EPS >= quantity,
+            OrderState::Cancelled => true,
+            _ => false,
+        };
+        if !consistent || filled_quantity > quantity + QTY_EPS {
+            return Err(resting_receipt_error("state and order quantities disagree"));
+        }
+        Ok(RestingMockExecution {
+            state,
+            is_final,
+            filled_quantity,
+            fills,
+        })
+    }
+
+    fn decode_fills(&self) -> crate::Result<Vec<RestingMockFill>> {
+        match self.extra.get("fills") {
+            None => Ok(Vec::new()),
+            Some(value) => {
+                Vec::deserialize(value).map_err(|_| resting_receipt_error("malformed fills"))
+            }
+        }
+    }
+
+    /// Returns typed M17 fill entries from the legacy order's extra fields.
+    ///
+    /// Missing or malformed fill histories return an empty vector. The
+    /// dedicated resting endpoints validate the history before returning.
+    pub fn fills(&self) -> Vec<RestingMockFill> {
+        self.decode_fills().unwrap_or_default()
+    }
+
     /// Returns `true` only when the server explicitly marked this record as a
     /// mock order (`mock == Some(true)`).
     ///
@@ -434,6 +619,13 @@ impl Order {
     /// values return `None`; the `status` field itself is never rewritten.
     pub fn state(&self) -> Option<OrderState> {
         let raw = self.status.as_deref()?.trim();
+        if self.is_mock() && self.extra["mock_execution"].as_str() == Some("resting") {
+            match raw {
+                "Working" => return Some(OrderState::Working),
+                "PartiallyFilled" => return Some(OrderState::PartiallyFilled),
+                _ => {}
+            }
+        }
         if raw.is_empty() {
             return None;
         }
@@ -1426,6 +1618,40 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn resting_execution_validates_fill_totals_and_state() {
+        let mut receipt = json!({
+            "status": "PartiallyFilled",
+            "is_final": false,
+            "quantity": 0.3,
+            "filled_quantity": 0.3,
+            "fills": [
+                {"seq": 1, "price": 0.5, "quantity": 0.1, "filled_at_ms": 1000},
+                {"seq": 2, "price": 0.5, "quantity": 0.2, "filled_at_ms": 2000}
+            ]
+        });
+        let is_valid = |value: &Value| {
+            Order::deserialize(value)
+                .unwrap()
+                .resting_execution()
+                .is_ok()
+        };
+        // M17 can reduce a partially filled order to its cumulative fill.
+        assert!(is_valid(&receipt));
+        receipt["status"] = json!("Confirmed");
+        receipt["is_final"] = json!(true);
+        receipt["quantity"] = json!(0.3000000005);
+        assert!(is_valid(&receipt));
+        receipt["quantity"] = json!(0.4);
+        assert!(!is_valid(&receipt));
+        receipt["status"] = json!("Working");
+        receipt["is_final"] = json!(false);
+        assert!(!is_valid(&receipt));
+        receipt["status"] = json!("PartiallyFilled");
+        receipt["filled_quantity"] = json!(0.2);
+        assert!(!is_valid(&receipt));
+    }
 
     #[test]
     fn account_funds_parses_with_unknown_fields() {

@@ -1,11 +1,14 @@
 //! A-share (同花顺) server client.
 
+use std::sync::OnceLock;
+
+use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::config::ClientConfig;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::http::HttpClient;
 
 pub mod types;
@@ -30,12 +33,22 @@ fn encode_path_segment(value: &str) -> String {
     percent_encoding::utf8_percent_encode(value, UNRESERVED).to_string()
 }
 
+fn validate_resting_order_id(id: &str) -> Result<()> {
+    if id.trim().is_empty() || matches!(id, "." | "..") {
+        return Err(Error::InvalidRequest(
+            "invalid client_order_id path segment".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 /// Client for the A-share server.
 ///
 /// The default base URL is `http://127.0.0.1:8787`.
 #[derive(Debug, Clone)]
 pub struct AClient {
     http: HttpClient,
+    resting_http: OnceLock<Result<HttpClient>>,
     mock_only: bool,
 }
 
@@ -44,6 +57,7 @@ impl AClient {
     pub fn new(config: ClientConfig) -> Self {
         Self {
             http: HttpClient::new(config),
+            resting_http: OnceLock::new(),
             mock_only: false,
         }
     }
@@ -52,8 +66,8 @@ impl AClient {
     ///
     /// When enabled, `submit_order` rejects any request that is not
     /// `mock == true` with [`crate::Error::InvalidRequest`] before any HTTP,
-    /// and `cancel_order` / `replace_order` are always rejected (mock fills are
-    /// terminal on the server). With the default `false`, every existing write
+    /// and generic `cancel_order` / `replace_order` are always rejected.
+    /// With the default `false`, every existing write
     /// behaves and serializes byte-for-byte as before.
     pub fn with_mock_only(mut self, enabled: bool) -> Self {
         self.mock_only = enabled;
@@ -90,6 +104,24 @@ impl AClient {
         B: Serialize + ?Sized,
     {
         self.http.post_json(path, body).await
+    }
+
+    fn resting_http(&self) -> Result<&HttpClient> {
+        self.resting_http
+            .get_or_init(|| HttpClient::single_hop(self.config().clone()))
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+
+    fn resting_account(&self, account: &str) -> Result<String> {
+        if !self.mock_only {
+            return Err(Error::InvalidRequest(
+                "resting mock orders require a mock-only client".to_owned(),
+            ));
+        }
+        validate_mock_account_label(account)?
+            .filter(|name| name != "default")
+            .ok_or_else(|| Error::InvalidRequest("a named mock account is required".to_owned()))
     }
 
     // ------------------------------------------------------------------
@@ -263,6 +295,138 @@ impl AClient {
         account: Option<&str>,
         request: &OrderRequest,
     ) -> Result<Order> {
+        let request = Self::validated_mock_request(account, request)?;
+        self.a_post("/v1/orders", &request).await
+    }
+
+    /// Submits a resting order to a named simulated A-share account.
+    ///
+    /// The client must be mock-only. The parent key and daily cap are explicit
+    /// so that later child orders share the server's quantity guard.
+    pub async fn submit_resting_mock_order(
+        &self,
+        account: &str,
+        request: &OrderRequest,
+        parent_id: &str,
+        daily_max_quantity: i64,
+    ) -> Result<Order> {
+        let account = self.resting_account(account)?;
+        validate_resting_order_id(&request.client_order_id)?;
+        let order = Self::validated_mock_request(Some(&account), request)?;
+        let parent_id = parent_id.trim();
+        if parent_id.is_empty() {
+            return Err(Error::InvalidRequest(
+                "parent_id must not be empty".to_owned(),
+            ));
+        }
+        if daily_max_quantity < order.quantity {
+            return Err(crate::Error::InvalidRequest(
+                "daily_max_quantity must cover the order quantity".to_owned(),
+            ));
+        }
+        #[derive(Serialize)]
+        struct RestingRequest<'a> {
+            #[serde(flatten)]
+            order: OrderRequest,
+            mock_execution: &'static str,
+            parent_id: &'a str,
+            daily_max_quantity: i64,
+        }
+        let body = RestingRequest {
+            order,
+            mock_execution: "resting",
+            parent_id,
+            daily_max_quantity,
+        };
+        let receipt: Order = self.resting_http()?.post_json("/v1/orders", &body).await?;
+        receipt.validate_resting_scope(
+            Some(&request.client_order_id),
+            Some(&request.symbol),
+            None,
+        )?;
+        if receipt
+            .account
+            .as_deref()
+            .is_some_and(|actual| actual != account)
+        {
+            return Err(resting_receipt_error("unexpected account"));
+        }
+        if receipt.extra["parent_id"].as_str() != Some(parent_id) {
+            return Err(resting_receipt_error("unexpected parent_id"));
+        }
+        receipt.resting_execution()?;
+        Ok(receipt)
+    }
+
+    /// Reads a single M17 resting order and checks its explicit mock account.
+    pub async fn get_resting_mock_order(
+        &self,
+        account: &str,
+        client_order_id: &str,
+    ) -> Result<RestingMockOrder> {
+        let account = self.resting_account(account)?;
+        validate_resting_order_id(client_order_id)?;
+        let path = format!("/v1/orders/{}", encode_path_segment(client_order_id));
+        let order: Order = self.resting_http()?.get_json(&path).await?;
+        order.validate_resting_scope(Some(client_order_id), None, Some(&account))?;
+        RestingMockOrder::from_record(order)
+    }
+
+    /// Runs one simulated matching pass scoped to a named account and symbol.
+    ///
+    /// The optional quantity cap applies to each eligible order in the pass.
+    pub async fn match_resting_mock_orders(
+        &self,
+        account: &str,
+        symbol: &str,
+        max_fill_quantity: Option<f64>,
+    ) -> Result<Vec<RestingMockOrder>> {
+        let account = self.resting_account(account)?;
+        let symbol = symbol.trim();
+        if symbol.is_empty() {
+            return Err(Error::InvalidRequest("symbol must not be empty".to_owned()));
+        }
+        if max_fill_quantity.is_some_and(|qty| !qty.is_finite() || qty <= 0.0) {
+            return Err(Error::InvalidRequest(
+                "max_fill_quantity must be a finite positive number".to_owned(),
+            ));
+        }
+
+        #[derive(Serialize)]
+        struct MatchRequest<'a> {
+            account: &'a str,
+            symbol: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            max_fill_quantity: Option<f64>,
+        }
+        #[derive(Deserialize)]
+        struct MatchResponse {
+            orders: Vec<Order>,
+        }
+
+        let body = MatchRequest {
+            account: &account,
+            symbol,
+            max_fill_quantity,
+        };
+        let response: MatchResponse = self
+            .resting_http()?
+            .post_json("/v1/mock/match", &body)
+            .await?;
+        response
+            .orders
+            .into_iter()
+            .map(|order| {
+                order.validate_resting_scope(None, Some(symbol), Some(&account))?;
+                RestingMockOrder::from_record(order)
+            })
+            .collect()
+    }
+
+    fn validated_mock_request(
+        account: Option<&str>,
+        request: &OrderRequest,
+    ) -> Result<OrderRequest> {
         let account = match account {
             Some(raw) => validate_mock_account_label(raw)?,
             None => None,
@@ -297,7 +461,7 @@ impl AClient {
         request.mock = true;
         request.dry_run = false;
         request.account = account;
-        self.a_post("/v1/orders", &request).await
+        Ok(request)
     }
 
     /// Calls `POST /v1/orders/{client_order_id}/cancel`.
@@ -1515,6 +1679,99 @@ mod tests {
         assert_eq!(order.fill_price, Some(3.312));
         assert_eq!(order.filled_quantity, Some(100.0));
         assert_eq!(order.filled_at_ms, Some(1787910698040));
+    }
+
+    #[tokio::test]
+    async fn resting_mock_submit_sends_account_parent_and_cap() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1/orders"))
+            .and(body_json(json!({
+                "client_order_id": "dca-20261228-512690-q100",
+                "symbol": "512690",
+                "side": "buy",
+                "price": 0.48,
+                "quantity": 100,
+                "dry_run": false,
+                "mock": true,
+                "account": "dca",
+                "mock_execution": "resting",
+                "parent_id": "dca-20261228-512690",
+                "daily_max_quantity": 200
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "client_order_id": "dca-20261228-512690-q100",
+                "status": "Working",
+                "quantity": 100.0,
+                "filled_quantity": 0.0,
+                "mock": true,
+                "dry_run": false,
+                "symbol": "512690",
+                "mock_execution": "resting",
+                "parent_id": "dca-20261228-512690",
+                "is_final": false
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let request = OrderRequest::new(
+            "dca-20261228-512690-q100",
+            "512690",
+            "buy",
+            0.48,
+            100,
+            false,
+        );
+        let order = client(&server)
+            .with_mock_only(true)
+            .submit_resting_mock_order("dca", &request, "dca-20261228-512690", 200)
+            .await
+            .unwrap();
+        assert_eq!(order.status.as_deref(), Some("Working"));
+        assert_eq!(order.filled_quantity, Some(0.0));
+    }
+
+    #[tokio::test]
+    async fn resting_mock_submit_refuses_unscoped_requests_before_http() {
+        let server = MockServer::start().await;
+        let request = OrderRequest::mock("dca-q100", "159707", "buy", 1.0, 100);
+        let adapter = client(&server);
+        assert!(matches!(
+            adapter
+                .submit_resting_mock_order("dca", &request, "dca-parent", 200)
+                .await,
+            Err(crate::Error::InvalidRequest(_))
+        ));
+        let adapter = adapter.with_mock_only(true);
+        for (account, parent, limit) in [
+            ("", "dca-parent", 200),
+            ("dca", "", 200),
+            ("dca", "dca-parent", 99),
+        ] {
+            assert!(matches!(
+                adapter
+                    .submit_resting_mock_order(account, &request, parent, limit)
+                    .await,
+                Err(crate::Error::InvalidRequest(_))
+            ));
+        }
+        assert!(server.received_requests().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn resting_mock_submit_rejects_dot_segments_before_http() {
+        let server = MockServer::start().await;
+        let adapter = client(&server).with_mock_only(true);
+        for id in [".", ".."] {
+            let request = OrderRequest::mock(id, "159707", "buy", 1.0, 100);
+            assert!(matches!(
+                adapter
+                    .submit_resting_mock_order("dca", &request, "dca-parent", 200)
+                    .await,
+                Err(Error::InvalidRequest(_))
+            ));
+        }
+        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     #[tokio::test]

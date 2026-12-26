@@ -30,6 +30,16 @@ impl HttpClient {
         }
     }
 
+    /// Builds a separate transport for requests that must stay on their original route.
+    #[cfg(feature = "client-a")]
+    pub(crate) fn single_hop(config: ClientConfig) -> Result<Self> {
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .build()?;
+        Ok(Self { config, client })
+    }
+
     /// Returns the underlying configuration.
     pub fn config(&self) -> &ClientConfig {
         &self.config
