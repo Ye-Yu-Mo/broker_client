@@ -474,6 +474,36 @@ async fn demo() -> Result<(), broker_client::Error> {
 - A 股 `client_order_id` 路径编码保留 RFC 3986 unreserved 字符（`-`/`.`/`_`/`~` 不转 `%XX`），
   其余特殊字符（`/`、`?`、`#`、空格等）仍百分号编码。
 
+### M88 模拟驻留订单（broker-a M17）
+
+三个方法均要求 `AClient::with_mock_only(true)` 和显式模拟账户，例如 `dca`。账户去除首尾空白后
+须符合 `[A-Za-z0-9_-]{1,32}`，空值和保留名 `default` 在发送 HTTP 前拒绝。三个方法均禁用
+重定向，两个 POST 各只发送一次。
+
+| 方法 | HTTP 行为 |
+|---|---|
+| `submit_resting_mock_order(&self, account: &str, request: &OrderRequest, parent_id: &str, daily_max_quantity: i64) -> Result<Order>` | `POST /v1/orders`，固定 `mock=true`、`dry_run=false`、`mock_execution=resting`，以显式账户覆盖请求内的账户。要求非空 COID 和标的、有限正价、正量，以及去除首尾空白后非空的 parent 和至少覆盖本单数量的 cap。 |
+| `get_resting_mock_order(&self, account: &str, client_order_id: &str) -> Result<RestingMockOrder>` | `GET /v1/orders/{encoded_id}`，逐字核对 COID 和回执账户。404 和其它 HTTP/API/解码错误按原语义返回。 |
+| `match_resting_mock_orders(&self, account: &str, symbol: &str, max_fill_quantity: Option<f64>) -> Result<Vec<RestingMockOrder>>` | `POST /v1/mock/match`，显式发送账户和去除首尾空白后的标的。可选上限须为有限正数，在本次 pass 内逐单应用。空 `orders` 表示零变更，任一回执记录不合规时整批返回错误。 |
+
+下单回执须匹配 COID、委托标的和规范化后的 parent。M17 下单回执省略 `account`，服务端在订单锁内对
+同键回放检查账户归属，调用方可用 typed GET 确认。下单、回读和撮合回执均须明确标记为模拟驻留，
+并提供一致的状态、终态标志、累计成交量及逐笔合计。下单和回读均在本地拒绝空白 COID 及会被
+URL 归一化的 `.` 和 `..`。M17 的 `Working`、`PartiallyFilled` 和 `Cancelled`
+映射至同名 `OrderState`，`Confirmed` 映射至 `OrderState::Filled`。`RestingMockOrder` 提供
+`state()`、`is_final()`、`filled_quantity`、`parent_id` 和逐笔 `fills`。每笔包含
+`seq`、`price`、`quantity` 和毫秒时间 `filled_at_ms`，服务端可省略空 `fills`。
+下单返回的 `Order` 可通过 `state()`、`is_final()` 和 `fills()` 读取这些状态和成交信息。
+
+安全撤单仍需服务端契约。服务端必须在同一订单锁内核对目标 COID 的期望账户、
+`mock=true` 和 `mock_execution=resting`，然后才可撤单。M17 共用的
+`POST /v1/orders/{id}/cancel` 缺少该原子校验。mock-only 客户端对泛用撤单和改单实行零 HTTP 拒绝，
+可通过 typed GET 观察 `Cancelled` 终态。
+
+在批准交付的本地 checkout 上，可用 `cargo test --offline --locked --features client-a --test a_mock_resting`
+复现 wiremock 回归。该 checkout 的 crate 版本为 0.5.0。若需验证消费方，可在隔离 fixture 中以该
+checkout 为 path dependency 并使用独立 lock。ft_slicing 的 crates.io 0.4.2 约束不匹配 0.5.0。
+
 ## 只读账户视图（console 用）
 
 只读、无写请求、脱敏：不包含 `raw` 面板原文、token、Cookie 或完整物理账号。
