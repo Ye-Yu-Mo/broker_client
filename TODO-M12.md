@@ -5,9 +5,14 @@ tdd: true
 # TODO-M12: 12-28 实盘准备（D206）——A/TW typed cancel/replace/部分成交 + live 写门禁默认关 + 错误分级 + 协议兼容/演练接口
 
 > 对应 PLAN：`PLAN.md` §5/§6 M12　状态：todo_ready（待实现）
-> 程序阶段：P1　事实基准：2026-12-24（HEAD `ec02600`；M1–M11 已交付，M11 = FtClient typed 撤改/部分成交/查询）
+> 程序阶段：P1　事实基准：2026-12-28（HEAD `dadef09`；M1–M13 已交付；M13 = A 股 DCA 驻留 mock 客户端
+> `submit_resting_mock_order`/`get_resting_mock_order`/`match_resting_mock_orders`，mock-only）
 > 决策依据：D206（用户 2026-12-24 14:20 CST「12-28 实盘继续推进，不要暂停」；D174/D176/D188 paused 口径作废；
-> 准备≠现在下真钱；真实账户启用/实盘下单/参数切换仍须用户最终批准；不改服务端 live gate/不打印凭证/不部署）。
+> 准备≠现在下真钱；真实账户启用/实盘下单/参数切换仍须用户最终批准；不改服务端 live gate/不打印凭证/不部署）；
+> **2026-12-28 14:52 CST 用户「继续推进A股和台股的定投」——D228 暂停解除，D206 准备 lane 恢复**；
+> D249（crypto 模拟盘/冻结）不改变本仓边界。E1 说明：`docs/evidence/M12.jsonl` 的 2026-12-26 E1
+> （head `7258edad`、dirty、role main）是旧 lane 残留；其 `submit_resting_mock_order` 补丁已由 M13 replay
+> 合入 canonical（`d76c169`/merge `dadef09`），E1 不作为本 M 的 T1–T5 验收证据。
 > 关键路径清单：`docs/12-28-live-critical-path.md`。
 > 执行者：`todo@broker_client`（red 由 `test@broker_client/M12` 先写）　验收：`plan@broker_client`
 > 边界：仅本地 wiremock/fixture 单测与文档；**不网络/不连真实账户或券商/不打印凭证/不真钱/不部署/不 push/tag/publish**；
@@ -48,7 +53,15 @@ tdd: true
      Accepted/PartiallyFilled/NeedManualReview` 与未知 false）、`is_partially_filled()`、`is_working()`
      （`Pending|Submitted|Accepted|PartiallyFilled`）；`tw::types::OrderRecord` 新增同口径 helper
      `state()`/`is_final()`/`is_partially_filled()`/`filled_quantity_value()`/`remaining_quantity(ordered)`/
-     `filled_delta(previous)`（`f64`，非法/回退/超量 → `None`/false fail-closed，不伪造余量/增量）。
+     `filled_delta(previous)`（`f64`，非法/回退/超量 → `None`/false fail-closed，不伪造余量/增量）；
+   - **TW 真实 wire 兼容（2026-12-28 只读核对补充）**：tw_server `GET /api/v1/orders/{client_order_id}`
+     返回 `attach_order_semantics` 的顶层 `filled_qty`/`remaining_qty`/`cancel_qty`/`avg_price`/`is_final`/
+     `status_semantic`/`can_cancel`/`can_replace`/`needs_manual_review`，并把 `stk_code`/`side`/`quantity`/`price`
+     放在 `request`/`data` 嵌套对象里；`OrderRecord` 现只认顶层 `filled_quantity`（无 alias）。要求：
+     `filled_quantity` 与 `filled_qty` 双读（显式字段优先，缺省回退 `filled_qty`；不得静默伪造 0/None 掩盖非法值），
+     保留既有 `filled_quantity` fixture 断言；`filled_quantity_value`/`remaining_quantity`/`filled_delta` 对解析后的
+     filled 值沿用 fail-closed 规则；新增一个真实 wire 形状的 wiremock 用例（含嵌套 `request`/`data` 与
+     `is_final`/`status_semantic`/`can_cancel`/`can_replace`/`needs_manual_review` 保留在 `extra`）。
 3. **统一错误分级**（`src/error.rs`）：
    - 新增 `pub enum ErrorClass { Validation, Authentication, Permission, NotFound, IdempotencyConflict,
      LimitExceeded, RouteError, RateLimited, ServerError, Timeout, Transport, Decode, Unknown }`
@@ -64,15 +77,19 @@ tdd: true
      写请求仍**永不自动重试**，仅作分类提示）；`Error::is_ambiguous(&self) -> bool`（Timeout/Transport/Decode/
      ServerError/Unknown 为 true，其余 false）与 `is_definite(&self) -> bool`（`!is_ambiguous()`）；
    - 不改变既有 `Error` 变体/字段/Display、错误映射与 HTTP 重试策略（GET 重试、写不重试不变）。
+     **兼容注记（2026-12-28）**：既有 `Error::is_retryable()` 已用于 GET 重试（Timeout/Transport；`Http`/
+     `Api` status 429/5xx；`Api` status `None`/Decode/WebSocket/InvalidUrl/InvalidRequest 为 false）。实现须保留
+     既有单测语义（不得因新增 `RateLimited`/`ServerError` 分类把 `Api{status:None}` 或既有非重试情形变成
+     true）；允许在内部按 `class()` 委托但必须逐条回归既有 `error.rs` 单测；写请求永不自动重试/换键。
 4. **协议兼容 + 审批/回滚演练接口 + 测试文档**：
    - A：`replace_order` 路径/请求体/新键语义与非原子说明、live `Filled` 在途/部成 vs `Confirmed` 终态、
      mock `Filled` 终态、`panic`/`resume`/`health_live` typed 演练入口与错误分级回归；
    - TW：`cancel_order`/`replace_price`/`replace_quantity`（单字段 replace；同时改价量 400
      `REPLACE_BOTH_FIELDS_UNSUPPORTED` 映射）、mock vs real 语义、`panic`/`resume`/`health`/`health_info`
      只读 preflight 与错误分级回归；
-   - 文档：新增 `docs/12-28-live-critical-path.md`（关键路径/ops-backlog/审批与回滚边界）；
-     `docs/a-client-api.md` 与 `docs/tw-client-api.md` 更新 live write gate 默认关/mock-dry-run 例外/
-     部分成交 helper/错误分级/演练接口；不改 CHANGELOG/版本号。
+   - 文档：`docs/12-28-live-critical-path.md` 已于 12-26 立项创建 → **更新/补齐**（2026-12-28 恢复状态/
+     ETA/关键路径/ops-backlog/审批与回滚边界），不是新建；`docs/a-client-api.md` 与 `docs/tw-client-api.md`
+     更新 live write gate 默认关/mock-dry-run 例外/部分成交 helper/错误分级/演练接口；不改 CHANGELOG/版本号。
 5. **测试（TDD red → green；wiremock/fixture；不联网/无真实凭证/不真钱）**：
    - 新增 `tests/live_readiness.rs`（`[[test]]` gated `client-a` + `client-tw`）：
      - live write gate 真值表：默认 A/TW 非 mock submit、cancel、replace 全部 `Error::InvalidRequest` 零 HTTP；
@@ -83,6 +100,11 @@ tdd: true
        （含 live Filled working、Confirmed、mock Filled、中文面板；TW 全状态/未知/空）；
      - 错误分级矩阵：A/TW/Ft 响应体 400/401/403/404/409/422/429/5xx、Timeout、Transport、Decode、
        无效请求/WebSocket 等 `class()/is_retryable()/is_ambiguous()/is_definite()`，且写 POST 不自动重试；
+     - TW 真实 wire 形状 fixture：`GET /api/v1/orders/{cid}` 返回 `filled_qty`/`remaining_qty`/`cancel_qty`/
+       `avg_price`/`is_final`/`status_semantic`/`can_cancel`/`can_replace`/`needs_manual_review` 与嵌套
+       `request`/`data`，验证 OrderRecord 双读 helper 不返回伪造值且保留 extra；
+     - 错误分级兼容回归：既有 `Error::is_retryable` 单测语义逐条保持（含 `Api{status:None}` false、
+       Http/Api 429/5xx true、Decode/WebSocket/InvalidUrl/InvalidRequest false）；
      - 协议兼容 wiremock：A replace 请求与响应（含 `-replaced` 新键/400 mock 不支持）、TW cancel/replace_price/
        replace_quantity 请求体与 400 同时改价量错误映射、A/TW panic/resume/health 只读/控制 typed 调用；
      - 既有 golden 回归：`tests/a_mock_readonly.rs`、`tests/unified.rs` 与 crate 内测试在 opt-in live gate
@@ -96,6 +118,10 @@ tdd: true
 - 不 bump 版本、不改 `Cargo.toml` 依赖/features/`Cargo.lock`、不改 `CHANGELOG.md` 版本头。
 - 不做统一 `BrokerClient` trait 的 replace/写门改造（另立）；不改 FtClient（M11 已完成）；
   不做消费仓（ex_monitor/ft_slicing/console）pin 升级/适配。
+- **本 M 不含（2026-12-28 盘点确认，后继提案 M14/M15）**：A `POST /v1/orders/{id}/sync` 的 typed
+  `sync_order`/`fills[]` 增量、`GET /v1/reconcile`、`/health.live_gate` 解析（等 a_server M18 B3/B4 契约）；
+  A 驻留 mock 的 scoped cancel/replace（M13 已知阻塞：M17 通用 cancel 无原子 mock/account/resting 校验，
+  等 a_server 服务端契约）；也不改 M13 已合入的 mock-only 三入口语义（`submit_resting_mock_order` 等）。
 
 ### 0.1 影响文件
 
@@ -141,8 +167,8 @@ tdd: true
 
 ### T4 — 协议兼容/演练接口文档
 
-- [ ] `docs/12-28-live-critical-path.md`（关键路径/ops-backlog/边界）新增；
-- [ ] `docs/a-client-api.md` + `docs/tw-client-api.md` 更新 live gate/helper/错误分级/演练入口；不改版本/CHANGELOG。
+- [ ] `docs/12-28-live-critical-path.md`（关键路径/ops-backlog/边界）更新（2026-12-28 已存在）；
+- [ ] `docs/a-client-api.md` + `docs/tw-client-api.md` 更新 live gate/helper/错误分级/TW `filled_qty` wire/演练入口；不改版本/CHANGELOG。
 
 ### T5 — 测试（red 由 test@broker_client/M12 先写）
 
@@ -154,7 +180,8 @@ tdd: true
 - [ ] A/TW 默认构造下 live/真实账户写全部 `Error::InvalidRequest` 且 wiremock 零请求；仅 `with_live_writes(true)` 或仅 approval 或空白 approval 仍拒绝；两者齐备放行
 - [ ] A mock/dry-run/`submit_mock_order` 与 TW `mock=true` 默认允许；`with_mock_only(true)` 旧行为保持
 - [ ] A/TW 部分成交/余量/增量 helper 对缺失/负/NaN/回退/filled>ordered 返回 `None`/false，不伪造；TW 状态矩阵未知 fail-closed
-- [ ] `ErrorClass::class()/is_retryable()/is_ambiguous()/is_definite()` 对 400/401/403/404/409/422/429/5xx/Timeout/Transport/Decode/Unknown 映射正确
+- [ ] TW `OrderRecord` 对真实 wire `filled_qty`/`filled_quantity` 双读 + 真实形状 wiremock fixture 通过（嵌套 request/data 保留 extra）；既有 fixture 断言不变
+- [ ] `ErrorClass::class()/is_retryable()/is_ambiguous()/is_definite()` 对 400/401/403/404/409/422/429/5xx/Timeout/Transport/Decode/Unknown 映射正确，且既有 `Error::is_retryable` GET 重试单测语义不回归
 - [ ] A/TW replace/cancel 请求体/路径/响应与错误映射 wiremock 通过；写 POST 不自动重试
 - [ ] A/TW panic/resume/health/health_live 演练入口 typed 调用测试通过；既有 golden 请求字节不变
 - [ ] `cargo test --locked --test live_readiness`、`cargo test --locked --all-features`、`cargo test --locked` 全绿
@@ -185,5 +212,8 @@ git diff --stat HEAD   # 核对仅影响文件
 
 - TDD：plan spawn `test` red（lane）→ todo green → test verify → plan 验收 →
   `commit_request(repo="broker_client", milestone="M12", ...)` → main/user 批准 → `commit`（不 push）。
+- **2026-12-28 恢复执行记录**：14:22 CST `scope_check(M12)` PASS；启动 test red lane
+  `broker_client-M12-958652`（dispatch `ctx_0c47393a866a`，worktree=lane）。滚动 ETA：red handoff 15:30；
+  todo green 17:15；test verify 17:45；plan accept + commit_request 18:00（硬底线 18:30 CST）；经批准 commit。
 - 与 D206 并行 lane 解耦：a_server/tw_server 服务端 live gate/凭证/交易日历归各自仓；
   ft_slicing/ex_monitor/console 适配另立；本仓准备≠现在下真钱。

@@ -3,8 +3,16 @@
 > 依据：D206（用户 14:20 CST「12-28 实盘继续推进，不要暂停」；D174/D176/D188 paused 口径作废；
 > 准备 ≠ 现在下真钱，真实账户启用/实盘下单/参数切换仍须用户最终批准；不改服务端 live gate、不打印凭证、
 > 不部署——部署走 ops_request → 批准 → ops_apply）。
-> 输入事实：broker_client 当前 HEAD `ec02600`（M1–M11 已交付；M11 = FtClient typed 撤改/部分成交/查询 +
-> 写门/幂等 fail-closed，wiremock/fixture）。本文件为 12-28 live 关键路径与 ops-backlog 清单。
+> 输入事实：broker_client 当前 HEAD `dadef09`（2026-12-28；M1–M13 已交付；M12 立项 12-26、E1 为旧 lane
+> 残留，其驻留单补丁已由 M13 合入；M13 = A 股 DCA 驻留 mock 客户端）。本文件为 12-28 live 关键路径与
+> ops-backlog 清单。
+>
+> **2026-12-28 14:52 CST 恢复**：用户指示「继续推进A股和台股的定投」，D228 暂停解除、D206 准备 lane 恢复；
+> 14:22 CST `scope_check(M12)` PASS 并启动 test red lane `broker_client-M12-958652`（纯 wiremock/非真钱）。
+> 滚动 ETA：red handoff 15:30 → green 17:15 → verify 17:45 → accept+commit_request 18:00（底线 18:30 CST）。
+> 只读盘点新增缺口：TW real wire 用 `filled_qty`/`remaining_qty` 等顶层字段（非 `filled_quantity`）；
+> M12 不含 A `sync_order`/`fills[]`/`reconcile`/`health.live_gate` 与驻留 mock scoped cancel/replace
+> （后继提案 M14/M15）；ft_slicing 仍固定 `broker_client 0.4.2`。真实账户/live gate/参数仍未批准，保持关闭。
 
 ## 1. 12-28 live 关键路径（owner / ETA / 缺口 / 依赖 / 验收 / 回滚）
 
@@ -20,13 +28,15 @@
 
 | ID | 事项 | 状态 | 依赖/备注 |
 |---|---|---|---|
-| BC-L1 | A/TW 客户端 live 写门禁默认关（`with_live_writes` + approval id；mock/dry-run 例外） | 待 M12 TDD | D206；不改服务端 live gate |
-| BC-L2 | A/TW typed 部分成交/余量/增量 helper + 状态 fail-closed | 待 M12 TDD | 复用 M10 A `is_final` / M11 `FtOrderState` 模式 |
-| BC-L3 | 统一错误分级（`ErrorClass`/retryable/ambiguous/definite） | 待 M12 TDD | 写请求不自动重试/不换键 |
+| BC-L1 | A/TW 客户端 live 写门禁默认关（`with_live_writes` + approval id；mock/dry-run 例外） | 待 M12 TDD（12-28 red lane `broker_client-M12-958652` 运行中） | D206；不改服务端 live gate；TW cancel 在 gate 关闭时被客户端拒（紧急撤单由 ops/直连 HTTP，取舍待 main/用户确认） |
+| BC-L2 | A/TW typed 部分成交/余量/增量 helper + 状态 fail-closed | 待 M12 TDD（含 TW 真实 wire `filled_qty` 双读） | 复用 M10 A `is_final` / M11 `FtOrderState` 模式；`OrderRecord` 现无 `filled_qty` alias |
+| BC-L3 | 统一错误分级（`ErrorClass`/retryable/ambiguous/definite） | 待 M12 TDD | 写请求不自动重试/不换键；既有 `Error::is_retryable` GET 重试语义不得回归 |
 | BC-L4 | 协议兼容回归（A replace 非原子/ TW 单字段 replace/ 错误体/幂等） | 待 M12 TDD | wiremock/fixture；不连真服务 |
 | BC-L5 | 审批/回滚演练接口与只读 preflight（panic/resume/health/health_live） | 接口待 M12；演练 ops_request 另批 | 真实账户启用须用户最终批准 |
-| BC-L6 | 消费方 pin/适配（ex_monitor/ft_slicing/console） | 另立（他仓） | M12 合并后各仓自行升级；不自动升级 pin |
+| BC-L6 | 消费方 pin/适配（ex_monitor/ft_slicing/console） | 另立（他仓） | ft_slicing 固定 0.4.2；升级到 0.5.0+ 需发布/path 决策（BC-L7）；M12 合并后各仓自行升级 |
 | BC-L7 | 版本/发布（0.5.x tag/publish） | 用户决定 | agent 不 tag/push/publish |
+| BC-L8 | A live typed 后续：`sync_order`/`fills[]`/`reconcile`/`health.live_gate` | 提案 M14（未立项） | 依赖 a_server M18 B3/B4 契约；M12 不含 |
+| BC-L9 | A 驻留 mock scoped cancel/replace | 提案 M15（未立项） | M13 阻塞：M17 通用 cancel 无原子 mock/account/resting 校验；等 a_server 契约 |
 
 ## 3. 安全边界（硬规则）
 

@@ -498,8 +498,24 @@
   tests/live_readiness.rs、tests/a_mock_readonly.rs、tests/unified.rs（仅 live gate opt-in 构造）、Cargo.toml、
   docs 三文件）；不改他仓/服务端 live gate/凭证/PAUSE/ARM/版本/CHANGELOG；不网络/不真钱/不部署/不 push。
 - 交付物/验收：见 `TODO-M12.md` §1 与验收标准。
-- 滚动计划 / ETA（2026-12-24）：14:40 前 PLAN/TODO-M12/关键路径文档 commit_request → 批准后 commit 并 spawn
+- 滚动计划 / ETA（2026-12-24 初版）：14:40 前 PLAN/TODO-M12/关键路径文档 commit_request → 批准后 commit 并 spawn
   test(red) lane；15:00 red、16:30 green、17:30 verify+accept+commit_request（最晚 20:00 CST）；
   12-26/27 演练窗口由 ops_request 另行审批（本仓不部署）。
+- **2026-12-28 恢复（用户 14:52 CST「继续推进A股和台股的定投」；D228 暂停解除，D206 准备 lane 恢复）**：
+  基准 HEAD `dadef09`（M13 已合并；M12 的旧 E1 驻留单补丁已由 M13 落地，E1 不作为本 M 验收证据）。
+  14:22 CST `scope_check(M12)` PASS；已启动 test red lane `broker_client-M12-958652`（dispatch
+  `ctx_0c47393a866a`）。滚动 ETA：red handoff 15:30 → todo green 17:15 → test verify 17:45 →
+  plan accept + commit_request 18:00（硬底线 18:30 CST）→ 经批准 commit（不 push/不部署/不真钱）。
+  计划修订：TW `OrderRecord` 增加真实 wire `filled_qty`/`filled_quantity` 双读与真实形状 wiremock fixture；
+  既有 `Error::is_retryable` GET 重试语义不得回归；`docs/12-28-live-critical-path.md` 为更新而非新建。
+- 提案（2026-12-28，未立项，待 main 确认）：
+  - **M14 — A 股 live typed 后续**：`sync_order`（`POST /v1/orders/{id}/sync`）+ `fills[]` 幂等增量 /
+    `GET /v1/reconcile` / `/health.live_gate` typed 视图 + 协议兼容；依赖 a_server M18 B3/B4 字段定稿；
+    owner plan@broker_client + plan@stock_broker_a_server；拟 TODO 12-29 12:00、离线实现 12-30 12:00 CST。
+  - **M15 — A 股驻留 mock scoped cancel/replace**：M13 已知阻塞（M17 通用 cancel 无原子 mock/account/
+    resting 校验）；依赖 a_server 服务端 scoped 契约；owner 同上；拟 12-30–12-31 离线（非真钱）。
+  - 消费方 pin：ft_slicing 现固定 `broker_client 0.4.2`（crates.io），升级到含 M13/M12 API 的 0.5.0+
+    需 main/user 对发布/path 依赖决策（BC-L7；agent 不 tag/push/publish）。
 - 风险 / 回滚：默认 live 写关闭为 D206 明确行为变更（fail-closed），未 opt-in 调用方会返回 InvalidRequest；
-  mock/dry-run/mock 账户路径不变；回滚=revert 本 M commit；不改服务端/配置/数据。
+  mock/dry-run/mock 账户路径不变；TW cancel/replace 在 gate 关闭时被客户端拒绝（紧急撤单由 ops/直连 HTTP 承担，
+  取舍待 main/用户确认，默认不放宽）；回滚=revert 本 M commit；不改服务端/配置/数据。
