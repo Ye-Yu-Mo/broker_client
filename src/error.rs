@@ -95,6 +95,90 @@ impl From<serde_json::Error> for Error {
     }
 }
 
+/// Unified, transport-independent error classification (M12 / D206).
+///
+/// [`Error::class`] maps every error variant and server error code/status onto
+/// one of these 13 classes so consumers can drive retry/reconciliation
+/// decisions consistently across the A, TW and FT clients.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorClass {
+    /// Request was rejected by client-side or server-side validation.
+    Validation,
+    /// Authentication failed or a token expired.
+    Authentication,
+    /// Caller lacks permission (for example live writes not approved).
+    Permission,
+    /// Target resource does not exist.
+    NotFound,
+    /// Idempotency key conflicts with an existing record.
+    IdempotencyConflict,
+    /// A limit (rate, position, daily cap, ...) was exceeded.
+    LimitExceeded,
+    /// Order routing failed.
+    RouteError,
+    /// Rate limited; safe to retry with backoff.
+    RateLimited,
+    /// Server-side error (HTTP 5xx or `server_error` code).
+    ServerError,
+    /// Request timed out; outcome is ambiguous.
+    Timeout,
+    /// Low-level transport failure; outcome is ambiguous.
+    Transport,
+    /// Response decoding failed; outcome is ambiguous.
+    Decode,
+    /// Unclassified error; outcome is ambiguous.
+    Unknown,
+}
+
+impl ErrorClass {
+    /// Returns the snake_case wire/logging name of this class.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ErrorClass::Validation => "validation",
+            ErrorClass::Authentication => "authentication",
+            ErrorClass::Permission => "permission",
+            ErrorClass::NotFound => "not_found",
+            ErrorClass::IdempotencyConflict => "idempotency_conflict",
+            ErrorClass::LimitExceeded => "limit_exceeded",
+            ErrorClass::RouteError => "route_error",
+            ErrorClass::RateLimited => "rate_limited",
+            ErrorClass::ServerError => "server_error",
+            ErrorClass::Timeout => "timeout",
+            ErrorClass::Transport => "transport",
+            ErrorClass::Decode => "decode",
+            ErrorClass::Unknown => "unknown",
+        }
+    }
+}
+
+fn class_from_status(status: u16) -> ErrorClass {
+    match status {
+        400 => ErrorClass::Validation,
+        401 => ErrorClass::Authentication,
+        403 => ErrorClass::Permission,
+        404 => ErrorClass::NotFound,
+        409 => ErrorClass::IdempotencyConflict,
+        422 => ErrorClass::RouteError,
+        429 => ErrorClass::RateLimited,
+        500..=599 => ErrorClass::ServerError,
+        _ => ErrorClass::Unknown,
+    }
+}
+
+fn class_from_api_code(code: &str) -> Option<ErrorClass> {
+    match code.to_ascii_lowercase().as_str() {
+        "validation_error" | "invalid_request" => Some(ErrorClass::Validation),
+        "auth_error" | "unauthorized" | "token_expire" => Some(ErrorClass::Authentication),
+        "write_not_approved" | "forbidden" => Some(ErrorClass::Permission),
+        "not_found" => Some(ErrorClass::NotFound),
+        "idempotency_conflict" => Some(ErrorClass::IdempotencyConflict),
+        "limit_exceeded" => Some(ErrorClass::LimitExceeded),
+        "route_error" => Some(ErrorClass::RouteError),
+        "rate_limited" => Some(ErrorClass::RateLimited),
+        _ => None,
+    }
+}
+
 impl Error {
     /// Creates a [`Error::Decode`] preserving the raw body.
     pub fn decode(body: String, source: serde_json::Error) -> Self {
@@ -104,19 +188,56 @@ impl Error {
         }
     }
 
-    /// Returns true for errors that are safe to retry for idempotent GETs.
-    pub fn is_retryable(&self) -> bool {
+    /// Classifies this error into a transport-independent [`ErrorClass`].
+    ///
+    /// `Error::Api` prefers the server error code (case-insensitive) and falls
+    /// back to the HTTP status when the code is unknown or absent. This never
+    /// changes the error itself; it is purely a classification view.
+    pub fn class(&self) -> ErrorClass {
         match self {
-            Error::Transport(_) | Error::Timeout => true,
-            Error::Http { status, .. } => *status == 429 || *status >= 500,
-            Error::Api { status, .. } => {
-                status.is_some_and(|status| status == 429 || status >= 500)
-            }
-            Error::Decode { .. }
-            | Error::WebSocket(_)
-            | Error::InvalidUrl(_)
-            | Error::InvalidRequest(_) => false,
+            Error::InvalidRequest(_) => ErrorClass::Validation,
+            Error::Timeout => ErrorClass::Timeout,
+            Error::Transport(_) => ErrorClass::Transport,
+            Error::Decode { .. } => ErrorClass::Decode,
+            Error::Http { status, .. } => class_from_status(*status),
+            Error::Api { code, status, .. } => class_from_api_code(code)
+                .or_else(|| status.map(class_from_status))
+                .unwrap_or(ErrorClass::Unknown),
+            Error::WebSocket(_) | Error::InvalidUrl(_) => ErrorClass::Unknown,
         }
+    }
+
+    /// Returns true for errors that are safe to retry for idempotent GETs.
+    ///
+    /// Write requests (submit/cancel/replace) are never retried automatically;
+    /// this flag is advisory and follows [`Error::class`].
+    pub fn is_retryable(&self) -> bool {
+        matches!(
+            self.class(),
+            ErrorClass::Timeout
+                | ErrorClass::Transport
+                | ErrorClass::RateLimited
+                | ErrorClass::ServerError
+        )
+    }
+
+    /// Returns true when the outcome of the request is uncertain and the caller
+    /// should reconcile by querying with the original idempotency key.
+    pub fn is_ambiguous(&self) -> bool {
+        matches!(
+            self.class(),
+            ErrorClass::Timeout
+                | ErrorClass::Transport
+                | ErrorClass::Decode
+                | ErrorClass::ServerError
+                | ErrorClass::Unknown
+        )
+    }
+
+    /// Returns true when the error definitely means the request did not take
+    /// effect (the negation of [`Error::is_ambiguous`]).
+    pub fn is_definite(&self) -> bool {
+        !self.is_ambiguous()
     }
 }
 

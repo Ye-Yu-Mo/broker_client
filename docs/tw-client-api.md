@@ -344,6 +344,20 @@ let order = OrderRequest::new(
 ```
 
 > 注意：`replace` 不允许同时传 `new_price` 和 `new_quantity`，否则返回 `REPLACE_BOTH_FIELDS_UNSUPPORTED`。
+> 客户端将取消/改单请求体按 `order_no`/`trade_date` 在前的文档顺序序列化；错误 400 映射为
+> `Error::Api { code: "REPLACE_BOTH_FIELDS_UNSUPPORTED", status: Some(400) }`，分类 `Validation`。
+
+**live write gate（M12 / D206，默认关）**：`POST /api/v1/orders/stock` 由 `TwClient::submit_stock_order`
+及 `cancel_order`/`replace_price`/`replace_quantity` 统一走门禁：
+
+- `with_live_writes(bool)`（builder，默认 `false`）、`with_live_approval(impl Into<String>)`、
+  `live_write_gate_open() -> bool`：仅 `live_writes == true` 且 approval id trim 后非空才为 `true`。
+- 仅 `OrderRequest.mock == Some(true)` 的 mock 写始终允许（无需 gate）；其余请求（live 或
+  `mock` 缺省/`Some(false)` 的真实账户写，含 cancel/replace）在 gate 关闭时本地返回
+  `Error::InvalidRequest`（消息含 `live write gate` 与 `approval`），**零 HTTP**。放行后请求体/路径/
+  响应逐字节不变。
+- `init_mock_account` / `mock_account` / `deactivate_mock_account` 等 mock 账户管理端点不受 live 写门影响。
+- `get_order` 路径编码保留 RFC 3986 unreserved（`-`.`_` 等不转 `%XX`），其余特殊字符正常编码。
 
 ### 6.2 幂等性
 
@@ -365,6 +379,18 @@ let order = OrderRequest::new(
 | `REJECTED` | 被拒绝 |
 | `FAILED` | 本地失败 |
 | `NEED_MANUAL_REVIEW` | 需要人工确认 |
+
+M12 类型化映射（fail-closed）：`TwOrderState::parse(&str) -> Option<Self>` trim 且大小写不敏感；
+`is_final()` 仅 `Filled`/`Cancelled`/`Rejected`/`Failed`；`is_partially_filled()` 仅
+`PartiallyFilled`；`is_working()` 为 `Pending`/`Submitted`/`Accepted`/`PartiallyFilled`；
+未知/空串 → `None`（`is_final`/`is_partially_filled` 均为 `false`）。
+
+`tw::types::OrderRecord` 同口径 helper：`state()`、`is_final()`、`is_partially_filled()`、
+`filled_quantity_value()`、`remaining_quantity(ordered)`、`filled_delta(previous)`。真实 wire 顶层
+`filled_qty` 与旧 `filled_quantity` 双读（显式 `filled_quantity` 优先，缺省回退 `filled_qty`）；
+`remaining_qty`、`is_final`、`status_semantic`、`can_cancel`、`can_replace`、`needs_manual_review` 及嵌套
+`request`/`data` 保留在 `extra`，不用于伪造 filled/余量/增量。边界 fail-closed：缺失/负/NaN/∞/
+回退（`filled < previous`）/超量（`filled > ordered`）/`ordered <= 0` → `None` 或 `false`。
 
 ### 6.4 查询订单
 
@@ -441,6 +467,22 @@ Mock 撤单/改单不会发送 Spark API：已成交订单返回 `409 MOCK_ORDER
 | `TwClient::deactivate_mock_account(account)` | `DELETE /api/v1/mock/accounts/{account}` |
 
 账户名不匹配 `MOCK-` 命名空间时，客户端本地直接返回 `Error::InvalidRequest`，不发请求；服务端返回的错误信封映射为 `Error::Api`（保留 `code` / `message`）。
+
+### 6.6 错误分级与演练接口（M12）
+
+- 统一错误分级与 A 客户端共用 `ErrorClass`（13 类，`as_str()` snake_case）：`Error::class()`、
+  `is_retryable()`（仅 `Timeout`/`Transport`/`RateLimited`/`ServerError`；写 POST 永不自动重试/不换键）、
+  `is_ambiguous()`（`Timeout`/`Transport`/`Decode`/`ServerError`/`Unknown`）、`is_definite()`。
+  `Error::Api` 优先按大小写不敏感的 `code`（如 `INVALID_REQUEST`/`write_not_approved`/
+  `route_error`/`limit_exceeded`/`rate_limited`/`auth_error`/`forbidden`/`not_found`/
+  `idempotency_conflict`），未知 code 回退 HTTP status（400 Validation、401 Authentication、
+  403 Permission、404 NotFound、409 IdempotencyConflict、422 RouteError、429 RateLimited、5xx ServerError）；
+  既有 `Error::is_retryable` 语义（如 `Api{status:None}` 的未知 code 为 `false`）保持。
+- 演练/只读 preflight（只读调用不受 live write gate 影响）：`health()`（原始 JSON）、
+  `health_info()`（typed `Health`）、`panic()`（`POST /api/v1/control/panic`）、
+  `resume()`（`POST /api/v1/control/resume`）；403 `FORBIDDEN`/`write_not_approved` → `Permission`，
+  503 `CIRCUIT_OPEN` → `ServerError`。
+- 真实账户启用/参数切换须用户最终批准；本客户端仅提供接口与测试，不部署/不连真实券商/不真钱。
 
 ## 7. 风控与运维控制
 

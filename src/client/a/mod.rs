@@ -42,6 +42,13 @@ fn validate_resting_order_id(id: &str) -> Result<()> {
     Ok(())
 }
 
+fn live_write_gate_message(action: &str) -> String {
+    format!(
+        "live write gate is closed for {action}: live writes require \
+         with_live_writes(true) and a non-empty approval id via with_live_approval"
+    )
+}
+
 /// Client for the A-share server.
 ///
 /// The default base URL is `http://127.0.0.1:8787`.
@@ -50,6 +57,8 @@ pub struct AClient {
     http: HttpClient,
     resting_http: OnceLock<Result<HttpClient>>,
     mock_only: bool,
+    live_writes: bool,
+    live_approval: Option<String>,
 }
 
 impl AClient {
@@ -59,6 +68,8 @@ impl AClient {
             http: HttpClient::new(config),
             resting_http: OnceLock::new(),
             mock_only: false,
+            live_writes: false,
+            live_approval: None,
         }
     }
 
@@ -67,8 +78,7 @@ impl AClient {
     /// When enabled, `submit_order` rejects any request that is not
     /// `mock == true` with [`crate::Error::InvalidRequest`] before any HTTP,
     /// and generic `cancel_order` / `replace_order` are always rejected.
-    /// With the default `false`, every existing write
-    /// behaves and serializes byte-for-byte as before.
+    /// The mock-only rejection is evaluated before the live write gate.
     pub fn with_mock_only(mut self, enabled: bool) -> Self {
         self.mock_only = enabled;
         self
@@ -77,6 +87,38 @@ impl AClient {
     /// Returns whether the mock-only write gate is enabled.
     pub fn is_mock_only(&self) -> bool {
         self.mock_only
+    }
+
+    /// Opts in to live (real-account) writes (default `false`, M12 / D206).
+    ///
+    /// The live write gate only opens when this is `true` **and** a non-blank
+    /// approval id was supplied via [`Self::with_live_approval`]. While the
+    /// gate is closed, live `submit_order`, and every `cancel_order` /
+    /// `replace_order`, return [`crate::Error::InvalidRequest`] with zero HTTP.
+    /// Mock (`mock == true`), dry-run submits and [`Self::submit_mock_order`]
+    /// are not gated.
+    pub fn with_live_writes(mut self, enabled: bool) -> Self {
+        self.live_writes = enabled;
+        self
+    }
+
+    /// Supplies the operator approval id required to open the live write gate.
+    ///
+    /// Leading/trailing whitespace is ignored; an empty or blank id keeps the
+    /// gate closed.
+    pub fn with_live_approval(mut self, approval: impl Into<String>) -> Self {
+        self.live_approval = Some(approval.into());
+        self
+    }
+
+    /// Returns whether the live write gate is open
+    /// (`live_writes == true` and a non-blank approval id is present).
+    pub fn live_write_gate_open(&self) -> bool {
+        self.live_writes
+            && self
+                .live_approval
+                .as_deref()
+                .is_some_and(|approval| !approval.trim().is_empty())
     }
 
     /// Returns a reference to the current configuration.
@@ -266,7 +308,8 @@ impl AClient {
     /// combination with `400`, so it is rejected here without a round trip.
     /// When the client was built with [`Self::with_mock_only(true)`], any
     /// non-mock request is rejected with [`crate::Error::InvalidRequest`]
-    /// before any HTTP request is sent.
+    /// before any HTTP request is sent. Live writes (`!mock && !dry_run`) also
+    /// require the live write gate to be open (see [`Self::with_live_writes`]).
     pub async fn submit_order(&self, request: &OrderRequest) -> Result<Order> {
         if request.mock && request.dry_run {
             return Err(crate::Error::InvalidRequest(
@@ -277,6 +320,11 @@ impl AClient {
             return Err(crate::Error::InvalidRequest(
                 "mock-only client rejects non-mock submit_order".to_owned(),
             ));
+        }
+        if !request.mock && !request.dry_run && !self.live_write_gate_open() {
+            return Err(crate::Error::InvalidRequest(live_write_gate_message(
+                "submit_order",
+            )));
         }
         self.a_post("/v1/orders", request).await
     }
@@ -467,12 +515,18 @@ impl AClient {
     /// Calls `POST /v1/orders/{client_order_id}/cancel`.
     ///
     /// `reason` is optional. A mock-only client rejects all cancels with
-    /// [`crate::Error::InvalidRequest`] before any HTTP.
+    /// [`crate::Error::InvalidRequest`] before any HTTP. Cancels always require
+    /// the live write gate to be open.
     pub async fn cancel_order(&self, client_order_id: &str, reason: Option<&str>) -> Result<Order> {
         if self.mock_only {
             return Err(crate::Error::InvalidRequest(
                 "mock-only client rejects cancel_order".to_owned(),
             ));
+        }
+        if !self.live_write_gate_open() {
+            return Err(crate::Error::InvalidRequest(live_write_gate_message(
+                "cancel_order",
+            )));
         }
         let path = format!("/v1/orders/{}/cancel", encode_path_segment(client_order_id));
         let body = CancelRequest {
@@ -485,7 +539,8 @@ impl AClient {
     ///
     /// The request must set at least one of `new_price` / `new_quantity`.
     /// A mock-only client rejects all replaces with
-    /// [`crate::Error::InvalidRequest`] before any HTTP.
+    /// [`crate::Error::InvalidRequest`] before any HTTP. Replaces always
+    /// require the live write gate to be open, including `dry_run` requests.
     pub async fn replace_order(
         &self,
         client_order_id: &str,
@@ -495,6 +550,11 @@ impl AClient {
             return Err(crate::Error::InvalidRequest(
                 "mock-only client rejects replace_order".to_owned(),
             ));
+        }
+        if !self.live_write_gate_open() {
+            return Err(crate::Error::InvalidRequest(live_write_gate_message(
+                "replace_order",
+            )));
         }
         request.validate()?;
         let path = format!(
@@ -1061,6 +1121,12 @@ mod tests {
         AClient::new(AClient::default().config().clone().base_url(server.uri()))
     }
 
+    fn live_client(server: &MockServer) -> AClient {
+        client(server)
+            .with_live_writes(true)
+            .with_live_approval("test-approval")
+    }
+
     #[tokio::test]
     async fn default_base_url_matches_docs() {
         let client = AClient::default();
@@ -1260,7 +1326,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let order = client(&server)
+        let order = live_client(&server)
             .cancel_order("C001", Some("manual"))
             .await
             .unwrap();
@@ -1466,7 +1532,7 @@ mod tests {
                 .mount(&server)
                 .await;
             let request = OrderRequest::new("C001", "512100", "buy", 3.305, 100, dry_run);
-            let order = client(&server).submit_order(&request).await.unwrap();
+            let order = live_client(&server).submit_order(&request).await.unwrap();
             assert_eq!(order.status.as_deref(), Some("SUBMITTED"));
             assert_eq!(order.dry_run, Some(expected));
         }
@@ -1488,7 +1554,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let a = client(&server);
+        let a = live_client(&server);
         let with_reason = a.cancel_order("C001", Some("manual")).await.unwrap();
         assert_eq!(with_reason.status.as_deref(), Some("CANCELLED"));
         let without_reason = a.cancel_order("C002", None).await.unwrap();
@@ -1516,7 +1582,7 @@ mod tests {
         let request = ReplaceRequest::builder("12345", false)
             .with_price(3.30)
             .with_quantity(200);
-        let result = client(&server)
+        let result = live_client(&server)
             .replace_order("C001", &request)
             .await
             .unwrap();
@@ -1524,7 +1590,7 @@ mod tests {
 
         let invalid = ReplaceRequest::builder("12345", false);
         assert!(
-            client(&server)
+            live_client(&server)
                 .replace_order("C001", &invalid)
                 .await
                 .is_err()
@@ -1587,7 +1653,7 @@ mod tests {
                 .await;
         }
 
-        let a = client(&server);
+        let a = live_client(&server);
         assert!(a.account().await.is_err());
         assert!(a.positions().await.is_err());
         assert!(a.list_orders().await.is_err());

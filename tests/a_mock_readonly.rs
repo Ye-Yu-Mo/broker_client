@@ -217,7 +217,10 @@ async fn with_mock_only_false_matches_default_client() {
         .mount(&server)
         .await;
 
-    let a = client(&server).with_mock_only(false);
+    let a = client(&server)
+        .with_mock_only(false)
+        .with_live_writes(true)
+        .with_live_approval("test-approval");
     let order = a
         .submit_order(&AOrderRequest::new(
             "C001", "512100", "buy", 3.305, 100, false,
@@ -1285,7 +1288,9 @@ async fn default_client_write_bodies_stay_byte_identical() {
         .mount(&server)
         .await;
 
-    let a = client(&server);
+    let a = client(&server)
+        .with_live_writes(true)
+        .with_live_approval("test-approval");
     a.submit_order(&AOrderRequest::new(
         "C001", "512100", "buy", 3.305, 100, false,
     ))
