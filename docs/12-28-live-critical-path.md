@@ -3,9 +3,8 @@
 > 依据：D206（用户 14:20 CST「12-28 实盘继续推进，不要暂停」；D174/D176/D188 paused 口径作废；
 > 准备 ≠ 现在下真钱，真实账户启用/实盘下单/参数切换仍须用户最终批准；不改服务端 live gate、不打印凭证、
 > 不部署——部署走 ops_request → 批准 → ops_apply）。
-> 输入事实：broker_client 当前 HEAD `dadef09`（2026-12-28；M1–M13 已交付；M12 立项 12-26、E1 为旧 lane
-> 残留，其驻留单补丁已由 M13 合入；M13 = A 股 DCA 驻留 mock 客户端）。本文件为 12-28 live 关键路径与
-> ops-backlog 清单。
+> 输入事实：broker_client 当前 HEAD `9f1fc7b8`（2026-12-28，M12 已合并；M1–M13 已交付；M13 = A 股
+> DCA 驻留 mock 客户端）。本文件为 12-28 live 关键路径与 ops-backlog 清单。
 >
 > **2026-12-28 14:52 CST 恢复**：用户指示「继续推进A股和台股的定投」，D228 暂停解除、D206 准备 lane 恢复；
 > 14:22 CST `scope_check(M12)` PASS 并启动 test red lane `broker_client-M12-958652`（纯 wiremock/非真钱）。
@@ -14,7 +13,7 @@
 > M12 不含 A `sync_order`/`fills[]`/`reconcile`/`health.live_gate` 与驻留 mock scoped cancel/replace
 > （后继提案 M14/M15）；ft_slicing 仍固定 `broker_client 0.4.2`。真实账户/live gate/参数仍未批准，保持关闭。
 >
-> **2026-12-28 M12 实现 + verify GREEN + plan accept（14:52；lane commit `ed0b87cb`；待 main lane_merge）**：
+> **2026-12-28 M12 实现 + verify GREEN + plan accept（14:52）→ 已合并 canonical `9f1fc7b8`（merge lane 单 commit `fd24729f`，parent `9115592`；E1–E22；lane released）**：
 > - T1 live 写门禁默认关：`AClient`/`TwClient` 新增 `with_live_writes(bool)`（默认 `false`）、
 >   `with_live_approval(impl Into<String>)`、`live_write_gate_open() -> bool`（需 live_writes 为真且
 >   approval id trim 后非空）；拒绝返回 `Error::InvalidRequest`（消息含 `live write gate` 与 `approval`）且
@@ -35,7 +34,22 @@
 > - 验证：`cargo test --locked --test live_readiness`（31 passed）、`cargo test --locked --all-features`、
 >   `cargo test --locked`、`clippy -D warnings`、`fmt --check` 全绿；未改版本/CHANGELOG/Cargo.lock/他仓；
 >   未真钱/未部署/未 push。真实账户启用仍待用户最终批准。
-
+>
+> **2026-12-28 收尾与 14:45–14:46 新决定（main 转 proxy/user）**：
+> - **台股 00635U 5 股实盘测试单**：用户批准；定 **12-29 09:00–09:30 CST** 零股窗；前置（12-29 08:45 CST 前
+>   完成 VPS 部署 main HEAD、600 subaccounts 1:1:1、临时 live gate、一次受控 PROD 登录/演练、临时
+>   `[risk]` 限制、余额只读、Tier 0 残余接受；fail-closed；ops 执行，proxy 预批 routine ops）。
+>   **Tier 0 走 ops 直调 VPS HTTP（broker_client 非硬依赖）**；如后续经 TwClient，须 M12 live 写门禁默认关
+>   + 明确批准 + `with_live_writes(true)`/非空 approval。
+> - **A 股 512690/159707**：用户批 **先 12-29–31 模拟（ft_slicing M45/M48）后**再报实盘审批；默认参数
+>   200 股/腿 + 1 母单/日（D176）；参数/真实账户/上限/窗口须用户最终批准；`live_enabled=false` 保持。
+> - **broker_client 0.5.0 供 ft_slicing 暂用本地 path 依赖**（`../broker_client`，按 canonical SHA 记录，
+>   **不 crates.io publish**）；M12 合并后再定 0.5.0 版本/CHANGELOG（BC-L7 仍用户决定 tag/publish）。
+> - **a_server 已立 M20**（mock 驻留单原子 scope cancel/replace 契约，代理 14:40 决定；排期 12-29 12:30
+>   起，M18 合入后；仅离线/mock），对应本仓 **M15** 草案；**M14** 只依赖 a_server M18 B3/B4，不依赖 M20。
+> - **M14/M15 草案已写**（`TODO-M14.md`/`TODO-M15.md`，frontmatter `status: planned`；**不 claim/spawn 实现**，
+>   待 main 确认 + 服务端契约落地后由 plan 转 `todo_ready`）。
+> - live 写门禁默认关保持不放宽；不真钱/不部署/不 push。
 
 ## 1. 12-28 live 关键路径（owner / ETA / 缺口 / 依赖 / 验收 / 回滚）
 
@@ -51,15 +65,15 @@
 
 | ID | 事项 | 状态 | 依赖/备注 |
 |---|---|---|---|
-| BC-L1 | A/TW 客户端 live 写门禁默认关（`with_live_writes` + approval id；mock/dry-run 例外） | M12 已实现 + verify GREEN + accept（lane `ed0b87cb`；待 main lane_merge） | D206；不改服务端 live gate；TW cancel 在 gate 关闭时被客户端拒（紧急撤单由 ops/直连 HTTP，取舍待 main/用户确认） |
-| BC-L2 | A/TW typed 部分成交/余量/增量 helper + 状态 fail-closed | M12 已实现 + verify GREEN + accept（含 TW 真实 wire `filled_qty` 双读） | 复用 M10 A `is_final` / M11 `FtOrderState` 模式；`OrderRecord` 双读 `filled_quantity`/`filled_qty` 并保留嵌套 `request`/`data` 于 `extra` |
-| BC-L3 | 统一错误分级（`ErrorClass`/retryable/ambiguous/definite） | M12 已实现 + verify GREEN + accept | 写请求不自动重试/不换键；既有 `Error::is_retryable` GET 重试语义不回归（`Api` code 优先、status 回退） |
-| BC-L4 | 协议兼容回归（A replace 非原子/ TW 单字段 replace/ 错误体/幂等） | M12 已实现 + verify GREEN + accept（wiremock） | wiremock/fixture；不连真服务 |
-| BC-L5 | 审批/回滚演练接口与只读 preflight（panic/resume/health/health_live） | 客户端接口 M12 已实现；演练 ops_request 另批 | 真实账户启用须用户最终批准 |
+| BC-L1 | A/TW 客户端 live 写门禁默认关（`with_live_writes` + approval id；mock/dry-run 例外） | **M12 已合并 canonical `9f1fc7b8`**（E1–E22；lane released） | D206；不改服务端 live gate；TW cancel 在 gate 关闭时被客户端拒（紧急撤单由 ops/直连 HTTP，取舍待 main/用户确认） |
+| BC-L2 | A/TW typed 部分成交/余量/增量 helper + 状态 fail-closed | **M12 已合并 canonical `9f1fc7b8`**（含 TW 真实 wire `filled_qty` 双读） | 复用 M10 A `is_final` / M11 `FtOrderState` 模式；`OrderRecord` 双读 `filled_quantity`/`filled_qty` 并保留嵌套 `request`/`data` 于 `extra` |
+| BC-L3 | 统一错误分级（`ErrorClass`/retryable/ambiguous/definite） | **M12 已合并 canonical `9f1fc7b8`** | 写请求不自动重试/不换键；既有 `Error::is_retryable` GET 重试语义不回归（`Api` code 优先、status 回退） |
+| BC-L4 | 协议兼容回归（A replace 非原子/ TW 单字段 replace/ 错误体/幂等） | **M12 已合并 canonical `9f1fc7b8`**（wiremock） | wiremock/fixture；不连真服务 |
+| BC-L5 | 审批/回滚演练接口与只读 preflight（panic/resume/health/health_live） | 客户端接口 **M12 已合并**；演练 ops_request 另批 | 真实账户启用须用户最终批准；00635U 12-29 09:00–09:30 CST 测试单走 ops 直调 VPS HTTP |
 | BC-L6 | 消费方 pin/适配（ex_monitor/ft_slicing/console） | 另立（他仓）；proxy 14:40 决定：ft_slicing 暂用本地 path 依赖 `../broker_client`（按 canonical SHA 记录，不 crates.io publish） | M12 合并后各仓自行升级；pin/版本由 main/user 协调 |
 | BC-L7 | 版本/发布（0.5.x tag/publish） | 用户决定；M12 合并后再定 0.5.0 版本/CHANGELOG | agent 不 tag/push/publish |
-| BC-L8 | A live typed 后续：`sync_order`/`fills[]`/`reconcile`/`health.live_gate` | 提案 M14（未立项；草案待 main 审阅） | 依赖 a_server M18 B3/B4 契约；M12 不含 |
-| BC-L9 | A 驻留 mock scoped cancel/replace | 提案 M15（未立项；草案待 main 审阅） | a_server 已立 M20 原子 scope cancel（12-29 12:30 起，M18 合入后）；等 M20 契约；M13 阻塞记录 |
+| BC-L8 | A live typed 后续：`sync_order`/`fills[]`/`reconcile`/`health.live_gate` | **M14 草案 `TODO-M14.md`（planned；不 claim/spawn）** | 依赖 a_server M18 B3/B4 契约；等 main 确认 + 契约定稿后转 todo_ready |
+| BC-L9 | A 驻留 mock scoped cancel/replace | **M15 草案 `TODO-M15.md`（planned；不 claim/spawn）** | a_server 已立 M20 原子 scope cancel（12-29 12:30 起，M18 合入后）；等 M20 契约；M13 阻塞记录 |
 
 ## 3. 安全边界（硬规则）
 
