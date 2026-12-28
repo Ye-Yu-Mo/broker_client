@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::config::{ClientConfig, encode_path_segment};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::http::HttpClient;
 use crate::response::TwEnvelope;
 
@@ -18,6 +18,80 @@ pub mod ws;
 
 pub use types::*;
 
+fn live_write_gate_message(action: &str) -> String {
+    format!(
+        "live write gate is closed for {action}: live writes require \
+         with_live_writes(true) and a non-empty approval id via with_live_approval"
+    )
+}
+
+/// Percent-encodes a TW order path segment, keeping RFC 3986 unreserved
+/// characters (`-`, `.`, `_`, `~`) literal so hyphenated client order ids
+/// match the server routes.
+fn encode_order_path_segment(value: &str) -> String {
+    const UNRESERVED: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~');
+    percent_encoding::utf8_percent_encode(value, UNRESERVED).to_string()
+}
+
+/// Canonical TW order body with `order_no`/`trade_date` before `stk_code` so
+/// cancel/replace bodies preserve the documented field order while new orders
+/// stay byte-identical.
+#[derive(Serialize)]
+struct TwOrderBody<'a> {
+    client_order_id: &'a str,
+    action: crate::types::OrderAction,
+    account: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    order_no: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trade_date: Option<&'a str>,
+    stk_code: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    side: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    price: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quantity: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_in_force: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    price_flag: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    new_price: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    new_quantity: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ap_code: Option<ApCode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mock: Option<bool>,
+}
+
+impl<'a> From<&'a OrderRequest> for TwOrderBody<'a> {
+    fn from(request: &'a OrderRequest) -> Self {
+        Self {
+            client_order_id: &request.client_order_id,
+            action: request.action,
+            account: &request.account,
+            order_no: request.order_no.as_deref(),
+            trade_date: request.trade_date.as_deref(),
+            stk_code: &request.stk_code,
+            side: request.side.as_deref(),
+            price: request.price,
+            quantity: request.quantity,
+            time_in_force: request.time_in_force.as_deref(),
+            price_flag: request.price_flag.as_deref(),
+            new_price: request.new_price,
+            new_quantity: request.new_quantity,
+            ap_code: request.ap_code,
+            mock: request.mock,
+        }
+    }
+}
+
 /// Client for the stock-broker-tw-server.
 ///
 /// The default base URL is `http://127.0.0.1:8000`.
@@ -26,6 +100,8 @@ pub struct TwClient {
     http: HttpClient,
     subscriptions: Arc<Mutex<Vec<QuoteSubscription>>>,
     selected_mock_account: Arc<Mutex<Option<String>>>,
+    live_writes: bool,
+    live_approval: Option<String>,
 }
 
 impl TwClient {
@@ -35,7 +111,41 @@ impl TwClient {
             http: HttpClient::new(config),
             subscriptions: Arc::new(Mutex::new(Vec::new())),
             selected_mock_account: Arc::new(Mutex::new(None)),
+            live_writes: false,
+            live_approval: None,
         }
+    }
+
+    /// Opts in to live (real-account) writes (default `false`, M12 / D206).
+    ///
+    /// The live write gate only opens when this is `true` **and** a non-blank
+    /// approval id was supplied via [`Self::with_live_approval`]. While the
+    /// gate is closed, `submit_stock_order` (including `cancel_order`,
+    /// `replace_price` and `replace_quantity`) rejects requests that do not
+    /// set `mock == Some(true)` with [`crate::Error::InvalidRequest`] and zero
+    /// HTTP. Mock account management endpoints are not gated.
+    pub fn with_live_writes(mut self, enabled: bool) -> Self {
+        self.live_writes = enabled;
+        self
+    }
+
+    /// Supplies the operator approval id required to open the live write gate.
+    ///
+    /// Leading/trailing whitespace is ignored; an empty or blank id keeps the
+    /// gate closed.
+    pub fn with_live_approval(mut self, approval: impl Into<String>) -> Self {
+        self.live_approval = Some(approval.into());
+        self
+    }
+
+    /// Returns whether the live write gate is open
+    /// (`live_writes == true` and a non-blank approval id is present).
+    pub fn live_write_gate_open(&self) -> bool {
+        self.live_writes
+            && self
+                .live_approval
+                .as_deref()
+                .is_some_and(|approval| !approval.trim().is_empty())
     }
 
     /// Returns a reference to the current configuration.
@@ -371,8 +481,19 @@ impl TwClient {
     /// This is the low-level entry point; the convenience methods
     /// [`TwClient::cancel_order`], [`TwClient::replace_price`] and
     /// [`TwClient::replace_quantity`] build safe requests.
+    ///
+    /// Requests with `mock == Some(true)` are always allowed. Every other
+    /// request (live or default real account) is rejected with
+    /// [`crate::Error::InvalidRequest`] and zero HTTP unless the live write
+    /// gate is open.
     pub async fn submit_stock_order(&self, request: &OrderRequest) -> Result<OrderStatus> {
-        let mut status: OrderStatus = self.tw_post("/api/v1/orders/stock", request).await?;
+        if request.mock != Some(true) && !self.live_write_gate_open() {
+            return Err(Error::InvalidRequest(live_write_gate_message(
+                "submit_stock_order",
+            )));
+        }
+        let body = TwOrderBody::from(request);
+        let mut status: OrderStatus = self.tw_post("/api/v1/orders/stock", &body).await?;
         if let Some(data) = status.data.clone() {
             // The submit endpoint returns a status object whose execution
             // details are nested under `data`, unlike the older flat status
@@ -467,7 +588,10 @@ impl TwClient {
 
     /// Gets one order by `client_order_id`.
     pub async fn get_order(&self, client_order_id: &str) -> Result<OrderRecord> {
-        let path = format!("/api/v1/orders/{}", encode_path_segment(client_order_id));
+        let path = format!(
+            "/api/v1/orders/{}",
+            encode_order_path_segment(client_order_id)
+        );
         self.tw_get(&path, &[]).await
     }
 
@@ -892,6 +1016,12 @@ mod tests {
 
     use super::*;
 
+    fn live_client(server: &MockServer) -> TwClient {
+        TwClient::new(TwClient::default().config().clone().base_url(server.uri()))
+            .with_live_writes(true)
+            .with_live_approval("test-approval")
+    }
+
     #[tokio::test]
     async fn default_base_url_matches_docs() {
         let client = TwClient::default();
@@ -1050,7 +1180,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let client = TwClient::new(TwClient::default().config().clone().base_url(server.uri()));
+        let client = live_client(&server);
         let request = OrderRequest::new(
             "C001",
             "S98875005091",
@@ -1087,7 +1217,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let client = TwClient::new(TwClient::default().config().clone().base_url(server.uri()));
+        let client = live_client(&server);
         let status = client
             .replace_price("C003", "S98875005091", "H00001", "2330", "B", 510.0)
             .await
@@ -1423,7 +1553,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let client = TwClient::new(TwClient::default().config().clone().base_url(server.uri()));
+        let client = live_client(&server);
         assert_eq!(
             client
                 .cancel_order("C002", "S1", "H1", "2026/08/28", "2330", "B")
@@ -1613,7 +1743,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let client = TwClient::new(TwClient::default().config().clone().base_url(server.uri()));
+        let client = live_client(&server);
         let login = client.login(None).await.unwrap();
         assert_eq!(login.account.as_deref(), Some("S1"));
         assert_eq!(client.positions(None).await.unwrap().len(), 1);
@@ -1653,7 +1783,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let client = TwClient::new(TwClient::default().config().clone().base_url(server.uri()));
+        let client = live_client(&server);
         let sub = QuoteSubscription::new(QuoteType::FiveTick, vec!["2330".to_owned()]);
         let order = OrderRequest::new("C1", "S1", "2330", "B", 500.0, 10, "ROD", "LIMIT");
 
@@ -1770,7 +1900,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let client = TwClient::new(TwClient::default().config().clone().base_url(server.uri()));
+        let client = live_client(&server);
         let request = OrderRequest::new("C-ODD", "S1", "2330", "B", 500.0, 1, "ROD", "LIMIT")
             .with_ap_code(ApCode::OddLot);
         let status = client.submit_stock_order(&request).await.unwrap();
@@ -1805,7 +1935,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let client = TwClient::new(TwClient::default().config().clone().base_url(server.uri()));
+        let client = live_client(&server);
         let request = OrderRequest::new("C-AH", "S1", "2330", "S", 500.0, 1, "ROD", "LIMIT")
             .with_ap_code(ApCode::AfterHours);
         let status = client.submit_stock_order(&request).await.unwrap();

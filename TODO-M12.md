@@ -1,4 +1,6 @@
 ---
+sha: dadef091a49a3969b9d719fcde176afc7fe8c6f7
+status: accepted
 tdd: true
 ---
 
@@ -177,17 +179,17 @@ tdd: true
 
 ## 验收标准
 
-- [ ] A/TW 默认构造下 live/真实账户写全部 `Error::InvalidRequest` 且 wiremock 零请求；仅 `with_live_writes(true)` 或仅 approval 或空白 approval 仍拒绝；两者齐备放行
-- [ ] A mock/dry-run/`submit_mock_order` 与 TW `mock=true` 默认允许；`with_mock_only(true)` 旧行为保持
-- [ ] A/TW 部分成交/余量/增量 helper 对缺失/负/NaN/回退/filled>ordered 返回 `None`/false，不伪造；TW 状态矩阵未知 fail-closed
-- [ ] TW `OrderRecord` 对真实 wire `filled_qty`/`filled_quantity` 双读 + 真实形状 wiremock fixture 通过（嵌套 request/data 保留 extra）；既有 fixture 断言不变
-- [ ] `ErrorClass::class()/is_retryable()/is_ambiguous()/is_definite()` 对 400/401/403/404/409/422/429/5xx/Timeout/Transport/Decode/Unknown 映射正确，且既有 `Error::is_retryable` GET 重试单测语义不回归
-- [ ] A/TW replace/cancel 请求体/路径/响应与错误映射 wiremock 通过；写 POST 不自动重试
-- [ ] A/TW panic/resume/health/health_live 演练入口 typed 调用测试通过；既有 golden 请求字节不变
-- [ ] `cargo test --locked --test live_readiness`、`cargo test --locked --all-features`、`cargo test --locked` 全绿
-- [ ] `cargo clippy --locked --all-targets --all-features -- -D warnings` exit 0；`cargo fmt --all -- --check` exit 0
-- [ ] `Cargo.toml` 仅新增 `[[test]] live_readiness`（无依赖/features/版本改动）；版本仍 0.5.0、CHANGELOG 未改
-- [ ] 文档 `docs/12-28-live-critical-path.md` + `docs/a-client-api.md` + `docs/tw-client-api.md` 更新；`scope_check` PASS；不改他仓/服务端 live gate/凭证/PAUSE/ARM；未 tag/push/publish/部署
+- [x] A/TW 默认构造下 live/真实账户写全部 `Error::InvalidRequest` 且 wiremock 零请求；仅 `with_live_writes(true)` 或仅 approval 或空白 approval 仍拒绝；两者齐备放行
+- [x] A mock/dry-run/`submit_mock_order` 与 TW `mock=true` 默认允许；`with_mock_only(true)` 旧行为保持
+- [x] A/TW 部分成交/余量/增量 helper 对缺失/负/NaN/回退/filled>ordered 返回 `None`/false，不伪造；TW 状态矩阵未知 fail-closed
+- [x] TW `OrderRecord` 对真实 wire `filled_qty`/`filled_quantity` 双读 + 真实形状 wiremock fixture 通过（嵌套 request/data 保留 extra）；既有 fixture 断言不变
+- [x] `ErrorClass::class()/is_retryable()/is_ambiguous()/is_definite()` 对 400/401/403/404/409/422/429/5xx/Timeout/Transport/Decode/Unknown 映射正确，且既有 `Error::is_retryable` GET 重试单测语义不回归
+- [x] A/TW replace/cancel 请求体/路径/响应与错误映射 wiremock 通过；写 POST 不自动重试
+- [x] A/TW panic/resume/health/health_live 演练入口 typed 调用测试通过；既有 golden 请求字节不变
+- [x] `cargo test --locked --test live_readiness`、`cargo test --locked --all-features`、`cargo test --locked` 全绿
+- [x] `cargo clippy --locked --all-targets --all-features -- -D warnings` exit 0；`cargo fmt --all -- --check` exit 0
+- [x] `Cargo.toml` 仅新增 `[[test]] live_readiness`（无依赖/features/版本改动）；版本仍 0.5.0、CHANGELOG 未改
+- [x] 文档 `docs/12-28-live-critical-path.md` + `docs/a-client-api.md` + `docs/tw-client-api.md` 更新；`scope_check` PASS；不改他仓/服务端 live gate/凭证/PAUSE/ARM；未 tag/push/publish/部署
 
 ## 4. 证据命令（`evidence_run(M12)`）
 
@@ -217,3 +219,9 @@ git diff --stat HEAD   # 核对仅影响文件
   todo green 17:15；test verify 17:45；plan accept + commit_request 18:00（硬底线 18:30 CST）；经批准 commit。
 - 与 D206 并行 lane 解耦：a_server/tw_server 服务端 live gate/凭证/交易日历归各自仓；
   ft_slicing/ex_monitor/console 适配另立；本仓准备≠现在下真钱。
+
+## 验收记录
+
+- 2026-12-28T06:52:35.462Z **通过** by plan — head dadef091 (dirty)
+  - 依据: git diff --stat HEAD (exit 0)
+

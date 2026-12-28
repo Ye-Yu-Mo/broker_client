@@ -33,6 +33,11 @@ name = "ft_lifecycle"
 path = "tests/ft_lifecycle.rs"
 required-features = ["client-ft"]
 
+[[test]]
+name = "live_readiness"
+path = "tests/live_readiness.rs"
+required-features = ["client-a", "client-tw"]
+
 [[example]]
 name = "unified_flow"
 path = "examples/unified_flow.rs"

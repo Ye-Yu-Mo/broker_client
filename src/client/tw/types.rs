@@ -4,7 +4,7 @@
 //! use `#[serde(default)]` liberally and keep unknown fields in `extra` so a
 //! server addition never breaks decoding.
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 /// A request body for `POST /api/v1/session/login`.
@@ -679,48 +679,239 @@ pub(crate) fn promote_mock_execution_fields(status: &mut OrderStatus, raw: &Valu
     }
 }
 
+/// Semantic TW order state derived from the wire `status` string (M12).
+///
+/// The TW server reports these nine statuses; [`TwOrderState::parse`] trims,
+/// matches case-insensitively and returns `None` for unknown or empty values
+/// (fail-closed: unknown states are never treated as final or partial).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TwOrderState {
+    /// Order created locally, not yet submitted.
+    Pending,
+    /// Order submitted to the broker.
+    Submitted,
+    /// Broker accepted the order.
+    Accepted,
+    /// Partially filled and still working.
+    PartiallyFilled,
+    /// Fully filled (terminal).
+    Filled,
+    /// Cancelled (terminal).
+    Cancelled,
+    /// Rejected (terminal).
+    Rejected,
+    /// Failed (terminal).
+    Failed,
+    /// Needs a human to review the execution state.
+    NeedManualReview,
+}
+
+impl TwOrderState {
+    /// Parses a wire status string (trimmed, case-insensitive).
+    ///
+    /// Accepts `PENDING`, `SUBMITTED`, `ACCEPTED`, `PARTIALLY_FILLED`,
+    /// `FILLED`, `CANCELLED`, `REJECTED`, `FAILED` and `NEED_MANUAL_REVIEW`.
+    /// Unknown or blank strings return `None`.
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_uppercase().as_str() {
+            "PENDING" => Some(TwOrderState::Pending),
+            "SUBMITTED" => Some(TwOrderState::Submitted),
+            "ACCEPTED" => Some(TwOrderState::Accepted),
+            "PARTIALLY_FILLED" => Some(TwOrderState::PartiallyFilled),
+            "FILLED" => Some(TwOrderState::Filled),
+            "CANCELLED" => Some(TwOrderState::Cancelled),
+            "REJECTED" => Some(TwOrderState::Rejected),
+            "FAILED" => Some(TwOrderState::Failed),
+            "NEED_MANUAL_REVIEW" => Some(TwOrderState::NeedManualReview),
+            _ => None,
+        }
+    }
+
+    /// Returns `true` only for terminal states (`Filled`, `Cancelled`,
+    /// `Rejected`, `Failed`).
+    pub fn is_final(&self) -> bool {
+        matches!(
+            self,
+            TwOrderState::Filled
+                | TwOrderState::Cancelled
+                | TwOrderState::Rejected
+                | TwOrderState::Failed
+        )
+    }
+
+    /// Returns `true` only for [`TwOrderState::PartiallyFilled`].
+    pub fn is_partially_filled(&self) -> bool {
+        matches!(self, TwOrderState::PartiallyFilled)
+    }
+
+    /// Returns `true` while the order is still working (`Pending`,
+    /// `Submitted`, `Accepted`, `PartiallyFilled`).
+    pub fn is_working(&self) -> bool {
+        matches!(
+            self,
+            TwOrderState::Pending
+                | TwOrderState::Submitted
+                | TwOrderState::Accepted
+                | TwOrderState::PartiallyFilled
+        )
+    }
+}
+
 /// A full order record returned by order query endpoints.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct OrderRecord {
     /// Client order ID.
-    #[serde(default)]
     pub client_order_id: Option<String>,
     /// Current order status.
-    #[serde(default)]
     pub status: Option<String>,
     /// Broker order number.
-    #[serde(default)]
     pub order_no: Option<String>,
     /// Trade date.
-    #[serde(default)]
     pub trade_date: Option<String>,
     /// Account number.
-    #[serde(default)]
     pub account: Option<String>,
     /// Stock code.
-    #[serde(default)]
     pub stk_code: Option<String>,
     /// Side (`B`/`S`).
-    #[serde(default)]
     pub side: Option<String>,
     /// Order price.
-    #[serde(default)]
     pub price: Option<f64>,
     /// Order quantity.
-    #[serde(default)]
     pub quantity: Option<f64>,
     /// Filled quantity.
-    #[serde(default)]
+    ///
+    /// The TW server wire shape uses `filled_qty`; older payloads used
+    /// `filled_quantity`. Both spellings deserialize into this public field,
+    /// with an explicit `filled_quantity` winning when both are present.
+    /// `remaining_qty` is intentionally left in `extra` and never used to
+    /// fabricate a filled quantity.
     pub filled_quantity: Option<f64>,
     /// Created time.
-    #[serde(default)]
     pub created_at: Option<String>,
     /// Updated time.
-    #[serde(default)]
     pub updated_at: Option<String>,
     /// Unknown response fields.
-    #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
     pub extra: Value,
+}
+
+/// Wire shadow for [`OrderRecord`] that reads both `filled_quantity` and
+/// `filled_qty` before falling back, keeping other unknown fields in `extra`.
+#[derive(Deserialize)]
+struct OrderRecordWire {
+    #[serde(default)]
+    client_order_id: Option<String>,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    order_no: Option<String>,
+    #[serde(default)]
+    trade_date: Option<String>,
+    #[serde(default)]
+    account: Option<String>,
+    #[serde(default)]
+    stk_code: Option<String>,
+    #[serde(default)]
+    side: Option<String>,
+    #[serde(default)]
+    price: Option<f64>,
+    #[serde(default)]
+    quantity: Option<f64>,
+    #[serde(default)]
+    filled_quantity: Option<f64>,
+    #[serde(default)]
+    filled_qty: Option<f64>,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    updated_at: Option<String>,
+    #[serde(default, flatten)]
+    extra: Value,
+}
+
+impl<'de> Deserialize<'de> for OrderRecord {
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let wire = OrderRecordWire::deserialize(deserializer)?;
+        Ok(Self {
+            client_order_id: wire.client_order_id,
+            status: wire.status,
+            order_no: wire.order_no,
+            trade_date: wire.trade_date,
+            account: wire.account,
+            stk_code: wire.stk_code,
+            side: wire.side,
+            price: wire.price,
+            quantity: wire.quantity,
+            filled_quantity: wire.filled_quantity.or(wire.filled_qty),
+            created_at: wire.created_at,
+            updated_at: wire.updated_at,
+            extra: wire.extra,
+        })
+    }
+}
+
+impl OrderRecord {
+    /// Parses the raw `status` into a typed [`TwOrderState`].
+    ///
+    /// Unknown or missing statuses return `None` (fail-closed).
+    pub fn state(&self) -> Option<TwOrderState> {
+        self.status.as_deref().and_then(TwOrderState::parse)
+    }
+
+    /// Returns `true` only when the parsed state is terminal.
+    ///
+    /// Unknown or missing statuses return `false`.
+    pub fn is_final(&self) -> bool {
+        self.state().is_some_and(|state| state.is_final())
+    }
+
+    /// Returns `true` only when the parsed state is
+    /// [`TwOrderState::PartiallyFilled`].
+    pub fn is_partially_filled(&self) -> bool {
+        self.state()
+            .is_some_and(|state| state.is_partially_filled())
+    }
+
+    /// Returns the filled quantity when it is a finite, non-negative number.
+    ///
+    /// Missing, NaN, infinite or negative values return `None`. The wire
+    /// `remaining_qty` is never used to back-fill this value.
+    pub fn filled_quantity_value(&self) -> Option<f64> {
+        self.filled_quantity
+            .filter(|filled| filled.is_finite() && *filled >= 0.0)
+    }
+
+    /// Returns the remaining quantity (`ordered - filled`).
+    ///
+    /// Returns `None` when `ordered` is not finite or not positive, when the
+    /// filled quantity is missing/invalid, or when `filled > ordered`.
+    pub fn remaining_quantity(&self, ordered: f64) -> Option<f64> {
+        if !ordered.is_finite() || ordered <= 0.0 {
+            return None;
+        }
+        let filled = self.filled_quantity_value()?;
+        if filled > ordered {
+            return None;
+        }
+        Some(ordered - filled)
+    }
+
+    /// Returns the filled-quantity increment since `previous`.
+    ///
+    /// Returns `None` when `previous` is not finite or negative, when the
+    /// filled quantity is missing/invalid, or when the fill regressed.
+    pub fn filled_delta(&self, previous: f64) -> Option<f64> {
+        if !previous.is_finite() || previous < 0.0 {
+            return None;
+        }
+        let filled = self.filled_quantity_value()?;
+        if filled < previous {
+            return None;
+        }
+        Some(filled - previous)
+    }
 }
 
 /// An unresolved recovery item.
@@ -1464,5 +1655,61 @@ mod tests {
         ] {
             assert!(!is_mock_account(invalid), "{invalid} should be rejected");
         }
+    }
+
+    #[test]
+    fn order_record_real_wire_shape_keeps_nested_and_semantic_fields_in_extra() {
+        // Shape returned by tw_server `GET /api/v1/orders/{client_order_id}`
+        // after `attach_order_semantics`: top-level `filled_qty`/`remaining_qty`
+        // and semantic flags, with the order details nested under request/data.
+        let record: OrderRecord = serde_json::from_value(json!({
+            "client_order_id": "TW-WIRE-1",
+            "status": "PARTIALLY_FILLED",
+            "order_no": "H00001",
+            "trade_date": "2026/12/28",
+            "account": "S1",
+            "stk_code": "2330",
+            "side": "B",
+            "request": {"stk_code": "2330", "quantity": 5.0, "price": 100.0},
+            "data": {"filled_qty": 2, "remaining_qty": 3, "avg_price": 99.5},
+            "quantity": 5.0,
+            "price": 100.0,
+            "filled_qty": 2,
+            "remaining_qty": 3,
+            "cancel_qty": 0,
+            "avg_price": 99.5,
+            "is_final": false,
+            "status_semantic": "partial",
+            "can_cancel": true,
+            "can_replace": true,
+            "needs_manual_review": false
+        }))
+        .unwrap();
+        assert_eq!(record.filled_quantity, Some(2.0));
+        assert_eq!(record.filled_quantity_value(), Some(2.0));
+        assert_eq!(record.remaining_quantity(5.0), Some(3.0));
+        assert_eq!(record.filled_delta(1.0), Some(1.0));
+        assert_eq!(record.state(), Some(TwOrderState::PartiallyFilled));
+        assert_eq!(
+            record.extra["request"]["quantity"],
+            json!(5.0),
+            "nested request must be preserved in extra"
+        );
+        assert_eq!(record.extra["data"]["remaining_qty"], json!(3));
+        assert_eq!(record.extra["remaining_qty"], json!(3));
+        assert_eq!(record.extra["is_final"], json!(false));
+        assert_eq!(record.extra["status_semantic"], json!("partial"));
+        assert_eq!(record.extra["can_cancel"], json!(true));
+        assert_eq!(record.extra["can_replace"], json!(true));
+        assert_eq!(record.extra["needs_manual_review"], json!(false));
+
+        // Explicit `filled_quantity` wins when both spellings are present.
+        let both: OrderRecord =
+            serde_json::from_value(json!({"filled_quantity": 4.0, "filled_qty": 2})).unwrap();
+        assert_eq!(both.filled_quantity, Some(4.0));
+        // Unknown/missing status fails closed.
+        assert_eq!(both.state(), None);
+        assert!(!both.is_final());
+        assert!(!both.is_partially_filled());
     }
 }

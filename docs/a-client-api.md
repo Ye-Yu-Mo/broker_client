@@ -504,6 +504,78 @@ URL 归一化的 `.` 和 `..`。M17 的 `Working`、`PartiallyFilled` 和 `Cance
 复现 wiremock 回归。该 checkout 的 crate 版本为 0.5.0。若需验证消费方，可在隔离 fixture 中以该
 checkout 为 path dependency 并使用独立 lock。ft_slicing 的 crates.io 0.4.2 约束不匹配 0.5.0。
 
+## M12 live 写门禁、部分成交 helper 与错误分级（D206）
+
+### live 写门禁默认关（fail-closed，零 HTTP）
+
+`AClient` 默认拒绝 live 写（D206：准备 ≠ 现在下真钱）：
+
+- `with_live_writes(bool)`（builder，默认 `false`）、`with_live_approval(impl Into<String>)`、
+  `live_write_gate_open() -> bool`：仅当 `live_writes == true` 且 approval id trim 后非空时为 `true`
+  （空白/空串保持关闭）。
+- `submit_order`：仅当请求为 live 写（`!request.mock && !request.dry_run`）且 gate 未开时返回
+  `Error::InvalidRequest`（消息含 `live write gate` 与 `approval`），**零 HTTP**；mock、`dry_run=true`
+  与 `submit_mock_order` 照常允许。
+- `cancel_order` / `replace_order`：除既有 `mock_only` 拒绝外，总是要求 gate 打开，否则
+  `Error::InvalidRequest` 零 HTTP（`replace_order` 的 `dry_run=true` 也无例外）。
+- 既有 `with_mock_only(true)` 行为保持不变且优先：其拒绝消息含 `mock-only`，在 gate 检查之前触发；
+  开启后非 mock submit 与全部 cancel/replace 仍零 HTTP 拒绝，mock submit 仍允许。
+- 放行后请求体/路径/响应与原版本逐字节一致。
+
+```rust
+let live = AClient::new(ClientConfig::new("http://127.0.0.1:8787"))
+    .with_live_writes(true)                 // 显式 opt-in（默认 false）
+    .with_live_approval("approval-20261228"); // 非空 approval id
+assert!(live.live_write_gate_open());
+```
+
+### 部分成交 / 余量 / 增量 helper（fail-closed）
+
+- `Order::is_partially_filled() -> bool`：仅语义状态为 `OrderState::PartiallyFilled`
+  （面板 `部分成交`/`部成`、resting mock `PartiallyFilled`）时为 `true`。live wire `Filled` 仍映射为
+  `Working`（在途/可能部成），不靠 raw status 判断部成，请用余量/增量。
+- `Order::filled_quantity_value() -> Option<f64>`：仅返回有限且非负的 `filled_quantity`；缺失/NaN/∞/负
+  → `None`。
+- `Order::remaining_quantity(ordered: f64) -> Option<f64>`：`ordered` 非有限或 `<= 0`、filled 非法或
+  `filled > ordered` → `None`；否则 `Some(ordered - filled)`。
+- `Order::filled_delta(previous: f64) -> Option<f64>`：`previous` 非有限/负、filled 非法或回退
+  （`filled < previous`）→ `None`；否则 `Some(filled - previous)`。
+- 不改变 `state()` / `is_final()` / `is_terminal()` / `was_accepted()` 既有语义（M10/M13 golden 不变）。
+  live `Filled`（`Working`）非终态，`Confirmed` 终态；mock `Filled` 终态；面板文案遵循既有映射。
+
+### 统一错误分级（`src/error.rs`）
+
+- `ErrorClass` 13 类：`Validation`、`Authentication`、`Permission`、`NotFound`、
+  `IdempotencyConflict`、`LimitExceeded`、`RouteError`、`RateLimited`、`ServerError`、`Timeout`、
+  `Transport`、`Decode`、`Unknown`；`as_str()` 返回 snake_case
+  （`validation`/`authentication`/`permission`/`not_found`/`idempotency_conflict`/`limit_exceeded`/
+  `route_error`/`rate_limited`/`server_error`/`timeout`/`transport`/`decode`/`unknown`）。
+- `Error::class()`：`InvalidRequest`→Validation；`Timeout`→Timeout；`Transport`→Transport；
+  `Decode`→Decode；`WebSocket`/`InvalidUrl`/其余→Unknown；`Http{status}` 按 400 Validation、401
+  Authentication、403 Permission、404 NotFound、409 IdempotencyConflict、422 RouteError、429
+  RateLimited、5xx ServerError、其余 Unknown；`Api{code,status}` 优先按 code（大小写不敏感：
+  `validation_error`/`invalid_request`、`auth_error`/`unauthorized`/`token_expire`、
+  `write_not_approved`/`forbidden`、`not_found`、`idempotency_conflict`、`limit_exceeded`、
+  `route_error`、`rate_limited`），未知 code 回退 `status`，仍未知 → `Unknown`。
+- `is_retryable()`：仅 `Timeout`/`Transport`/`RateLimited`/`ServerError`（含已识别 code 的
+  `Api{status: None}`，如 `rate_limited` → `true`）；既有 GET 重试语义保留，写请求仍**永不自动重试**。
+- `is_ambiguous()`：`Timeout`/`Transport`/`Decode`/`ServerError`/`Unknown`；`is_definite()` 为
+  `!is_ambiguous()`。不确定结果由调用方按原 `client_order_id` 查询对账。
+- 不改变既有 `Error` 变体/字段/Display/HTTP 重试策略。
+
+### 协议兼容与演练接口
+
+- `replace_order`：`POST /v1/orders/{id}/replace`，请求体 `action=replace`/`order_no`/`new_price`/
+  `new_quantity`/`dry_run`（`new_price` 与 `new_quantity` 至少一个）。服务端非原子实现（先撤后下）：
+  成功后新委托以确定性键 `{client_order_id}-replaced` 提交，可用 `get_order("<id>-replaced")` 读取；
+  mock 订单不支持改单（服务端 `400`，分类 `Validation`）。
+- live `Filled` 为在途/可能部成（`Working`），`Confirmed` 为成交终态；mock `Filled` 为终态。
+- 演练/只读入口（gate 关闭时也可用，纯只读或控制端点不受 live 写门影响）：
+  `health()` / `health_info()`（`GET /v1/health`，含 `panic`/`live_enabled` 等诊断）、
+  `health_live()`（`GET /v1/health/live` 存活探针）、`panic(reason)`（`POST /v1/control/panic`）、
+  `resume()`（`POST /v1/control/resume`）；错误同样经 `class()` 分级（如 403 `write_not_approved`
+  → `Permission`，503 → `ServerError`）。真实启用/演练执行须用户最终批准并走 ops 流程。
+
 ## 只读账户视图（console 用）
 
 只读、无写请求、脱敏：不包含 `raw` 面板原文、token、Cookie 或完整物理账号。

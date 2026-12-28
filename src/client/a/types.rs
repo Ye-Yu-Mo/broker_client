@@ -544,6 +544,60 @@ impl Order {
         self.mock == Some(true)
     }
 
+    /// Returns `true` when the semantic state is explicitly
+    /// [`OrderState::PartiallyFilled`] (panel `部分成交`/`部成`, or resting mock
+    /// `PartiallyFilled`).
+    ///
+    /// Live wire `Filled` maps to [`OrderState::Working`] because it means
+    /// "accepted / in flight" and may already be partially filled; use
+    /// [`Self::remaining_quantity`] / [`Self::filled_delta`] against the
+    /// ordered quantity to detect live partial fills rather than relying on the
+    /// raw status. Unknown or missing statuses return `false` (fail-closed).
+    pub fn is_partially_filled(&self) -> bool {
+        self.state() == Some(OrderState::PartiallyFilled)
+    }
+
+    /// Returns the filled quantity when it is a finite, non-negative number.
+    ///
+    /// Missing, NaN, infinite or negative values return `None` so callers never
+    /// compute remaining quantities or deltas from invalid wire data.
+    pub fn filled_quantity_value(&self) -> Option<f64> {
+        self.filled_quantity
+            .filter(|filled| filled.is_finite() && *filled >= 0.0)
+    }
+
+    /// Returns the remaining quantity (`ordered - filled`).
+    ///
+    /// Returns `None` when `ordered` is not finite or not positive, when the
+    /// filled quantity is missing/invalid, or when `filled > ordered`. No
+    /// remaining quantity is fabricated from an unparseable record.
+    pub fn remaining_quantity(&self, ordered: f64) -> Option<f64> {
+        if !ordered.is_finite() || ordered <= 0.0 {
+            return None;
+        }
+        let filled = self.filled_quantity_value()?;
+        if filled > ordered {
+            return None;
+        }
+        Some(ordered - filled)
+    }
+
+    /// Returns the filled-quantity increment since `previous`.
+    ///
+    /// Returns `None` when `previous` is not finite or negative, when the
+    /// filled quantity is missing/invalid, or when the fill regressed
+    /// (`filled < previous`). No delta is fabricated.
+    pub fn filled_delta(&self, previous: f64) -> Option<f64> {
+        if !previous.is_finite() || previous < 0.0 {
+            return None;
+        }
+        let filled = self.filled_quantity_value()?;
+        if filled < previous {
+            return None;
+        }
+        Some(filled - previous)
+    }
+
     /// Returns `true` when the order has reached a terminal state, i.e. it
     /// will not change automatically any more (M13-3).
     ///

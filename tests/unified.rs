@@ -10,10 +10,14 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 fn a_client(server: &MockServer) -> AClient {
     AClient::new(ClientConfig::new(server.uri()))
+        .with_live_writes(true)
+        .with_live_approval("test-approval")
 }
 
 fn tw_client(server: &MockServer) -> TwClient {
     TwClient::new(ClientConfig::new(server.uri()))
+        .with_live_writes(true)
+        .with_live_approval("test-approval")
 }
 
 fn unified_new_order() -> OrderRequest {
