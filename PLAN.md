@@ -51,7 +51,7 @@
 | M11 | `FtClient` typed 撤改/部分成交/查询 + 写门/幂等 fail-closed（D188/D176 S1-C 配套；wiremock/fixture） | `FtOrderState` + `OrderUpdate`/`QueryOrderResponse` 状态/部分成交/余量/增量 helper；`ReplaceOrderRequest/Response`、`replace_order`/`replace_order_routed`/`cancel_order_routed`；`allow_writes=false` 零 HTTP 写门；请求校验/409/403/422/5xx 不重试/不自动降级/不换键；S1-C 部分成交与撤改同步 fixture；`Cargo.toml` 仅新增 `[[test]] ft_lifecycle`；文档 `docs/ft-client-contract.md` + `docs/ft-client-api.md` | 见 `TODO-M11.md` 验收标准 | D188（root `528dbff`）第 2 项；D176/Q-root-132=A + ft_slicing execution-contract §9.1；并行 ft_server 端点解耦；不网络/不真钱/不部署/不改他仓 |
 | M12 | 12-28 实盘准备（D206）——A/TW typed cancel/replace/部分成交 + live 写门禁默认关 + 错误分级 + 协议兼容/演练接口 | A/TW `with_live_writes`（默认 false）/`with_live_approval`/`live_write_gate_open` + live 写零 HTTP 拒绝（mock/dry-run/mock 账户例外，`mock_only` 旧行为保持）；A `Order`/TW `TwOrderState`+`OrderRecord` 部分成交/余量/增量 fail-closed helper；`ErrorClass` + `class/is_retryable/is_ambiguous/is_definite`；A/TW 协议兼容/`panic`/`resume`/`health` 演练回归；`tests/live_readiness.rs` wiremock/fixture；`Cargo.toml` 仅新增 `[[test]] live_readiness`；文档 `docs/12-28-live-critical-path.md` + `docs/a-client-api.md` + `docs/tw-client-api.md` | 见 `TODO-M12.md` 验收标准；**已验收/已合并**（lane 单 commit `fd24729f` → merge `9f1fc7b8`；E1–E22；冻结测试 hash `844df24c…`；lane released） | D206 + 2026-12-28 14:52 D228 解除恢复（用户「继续推进A股和台股的定投」）；准备≠现在下真钱/不改服务端 live gate/不打印凭证/不部署；不改他仓/pin/版本；不网络/不真钱 |
 | M13 | DCA A 股 M88 客户端依赖（模拟专用） | 保留 canonical 的 M12 E1 驻留受理补丁，在隔离 lane 落地受理、类型化只读回读和具名账户＋标的单次撮合 | 见 `TODO-M13.md`；本地证据、版本和源码 SHA；由 main 审阅 | a_server M17 `3029b0f`；撤单等待服务端原子 mock/account 校验；ft_slicing 0.4.2 pin 保持 |
-| M14 | A 股 live typed 后续（`sync_order`/`fills[]`/`reconcile`/`health.live_gate` + 协议兼容） | `AClient::sync_order`（POST `/v1/orders/{id}/sync`，live 写门默认关、typed fills/status_semantic/fill_price/is_final、不重试不重定向）、`AClient::reconcile(day)`（GET `/v1/reconcile?day=`，严格日期校验、`ok` 缺失 fail-closed）、`a::Health*` additive `live_gate` typed 解析、`tests/live_followup.rs` wiremock/fixture + `docs/a-client-api.md` | 见 `TODO-M14.md` 验收标准（草案，待契约定稿） | **planned（草案，不 claim/spawn）**；依赖 a_server M18 B3/B4 契约（12-29 12:00 accept 后）与 main 确认；复用 M12；不依赖 M20 |
+| M14 | A 股 live typed 后续（`sync_order`/`fills[]`/`reconcile`/`health.live_gate` + 协议兼容） | `AClient::sync_order`（单跳 POST `/v1/orders/{id}/sync`，门禁顺序 `mock_only`→live write gate→COID 全部零 HTTP；回执 fail-closed 校验 `fills[]`/`status_semantic`/`fill_price`/`is_final`/`filled_quantity`，不重试不重定向）、`AClient::reconcile(day)`（只读 GET `/v1/reconcile?day=`，严格公历 `YYYY-MM-DD` 零 HTTP、`ReconcileReport::{is_ok,diffs}` `ok` 缺失/矛盾 fail-closed）、`LiveGateStatus` + `a::Health.live_gate` additive typed、`OrderStatusSemantic` + `Order::status_semantic_kind`（`Order` 字段/`extra` 布局不变）、`OrderFill` 别名 + `src/lib.rs` 重导出、`tests/live_followup.rs`（自动发现，不改 Cargo.toml）+ `docs/a-client-api.md` | 见 `TODO-M14.md` 验收标准；**todo_ready（待实现，影响文件 5 个）** | **todo_ready**；a_server M18 已验收/合入（`eb023e7`/`3d82a40`，`docs/live-20261228-contract.md`）；复用 M12；不依赖 M20；压缩目标 12-29 red/green → 12-30 合入（用户 12-29 16:38 CST 关键路径压缩） |
 | M15 | A 股驻留 mock scoped cancel/replace（M13 阻塞解除；等 a_server M20 契约） | `RestingMockScope{account,symbol?,parent_id?}` + `AClient::cancel_resting_mock_order`/`replace_resting_mock_order`（mock-only 必需、single-hop 写不重试不重定向、响应 fail-closed、400 `*_scope_invalid`/409 `*_scope_mismatch`/404 保留 code+status）、`tests/a_mock_resting_scope.rs` + `docs/a-client-api.md` | 见 `TODO-M15.md` 验收标准（草案，待契约定稿） | **planned（草案，不 claim/spawn）**；依赖 a_server M20 原子 scope 契约（排期 12-29 12:30 起，M18 合入后；M20 契约落地/验收后再转 todo_ready）；不改 M13 三入口语义；不改泛用 mock-only 拒绝 |
 
 ## 6. 里程碑详情
@@ -534,25 +534,33 @@
 
 ### M14 — A 股 live typed 后续（`sync_order`/`fills[]`/`reconcile`/`health.live_gate` + 协议兼容）
 
-- 状态：**planned（草案；待 main 确认 + a_server M18 B3/B4 契约落地后转 todo_ready；不 claim/spawn 实现）**。
-- 背景：2026-12-28 只读盘点（12-28 live 关键路径 B7 跨仓 typed client 对齐）；a_server `TODO-M18.md`
-  T1/T4/T6 契约（`/health` + `/v1/health` additive `live_gate:{live_enabled,live_ready,blocking_reasons[]}`；
-  `POST /v1/orders/{id}/sync` 返回 `is_final`/`status_semantic`（含 `partially_filled`）/`filled_quantity`/
-  `fills[{seq,price,quantity,filled_at_ms}]`/`fill_price`，幂等；`GET /v1/reconcile?day=YYYY-MM-DD`
-  `{ok, diffs[]}` 只读）；M12 未含（已记 BC-L8）；**不依赖 a_server M20**。
-- 目标（草案，详见 `TODO-M14.md`）：
-  1. `AClient::sync_order`：POST sync；live 写门默认关（未开 `InvalidRequest` 零 HTTP，`with_mock_only`
-     拒绝）；typed `fills[]`/`status_semantic`/`fill_price`/`is_final` fail-closed（缺失/非法不伪造、保留
-     extra）；403 `live_disabled`→Permission、mock 400→Validation；写 POST 不重试/不重定向/不换键；
-  2. `AClient::reconcile(day)`：GET 只读；严格 `YYYY-MM-DD` 校验（非法零 HTTP）；`ReconcileReport{ok,
-     diffs, extra}`，`ok` 缺失/非法不当作 true；无副作用；
-  3. `a::Health`/`HealthLive`/`HealthInfo` additive `live_gate` typed 解析（缺省 None、无凭证泄漏、旧
-     golden 不变）；
-  4. `tests/live_followup.rs` + `docs/a-client-api.md`；`Cargo.toml` 仅加 `[[test]] live_followup`；
-     不改版本/CHANGELOG/Cargo.lock/依赖/features；不改他仓/服务端/凭证；不真钱/不部署/不 push。
-- 依赖：a_server M18 B3/B4 字段定稿/验收（预计 12-29 12:00 CST accept 后）；main 明确确认；复用 M12。
-- 拟 ETA：a_server M18 合入后 → plan 更新 TODO 为 todo_ready → test red → green → verify → accept →
-  commit_request（12-29 下午–12-30；以 a_server 契约定稿为准）。
+- 状态：**todo_ready（待实现；a_server M18 契约已验收/合入，前置已满足；不 claim/spawn 实现——由 main/plan 按 TDD 启动 red lane）**。
+- 背景：2026-12-28 只读盘点（12-28 live 关键路径 B7 跨仓 typed client 对齐）；a_server `M18`（已验收 `eedd1db6`，
+  合入 `eb023e7` / merge `3d82a40`，`feat/quote-unavailable` HEAD `90e92d5`；`docs/live-20261228-contract.md` §1/§4/§6/§7 +
+  `docs/api.md`）提供 `/health` + `/v1/health` additive `live_gate:{live_enabled,live_ready,blocking_reasons[]}`；
+  `POST /v1/orders/{client_order_id}/sync`（`SyncOrderResponse`：`client_order_id`/`status`/`status_semantic`/
+  `is_final`/`symbol`/`mock`/`contract_id`/`filled_quantity`/`fill_price`/`filled_at_ms`/`fills[{seq,price,quantity,filled_at_ms}]`
+  空时省略/`message`；幂等按 `(order_id, seq)`）；`GET /v1/reconcile?day=YYYY-MM-DD`
+  `{day, ok, diffs[{kind,symbol,local,account}]}` 只读；M12 未含（已记 BC-L8）；**不依赖 a_server M20/M19 部署**。
+- 目标（详见 `TODO-M14.md` §0.1；影响文件 5 个）：
+  1. `AClient::sync_order`：单跳 POST sync；门禁顺序 `mock_only`（`mock-only`）→ live write gate（`live write gate`+
+     `approval`）→ COID 校验，全部 `InvalidRequest` 零 HTTP；回执 fail-closed（COID 匹配、`is_final` 必在与
+     `status_semantic` 一致、语义已知、`mock==false`、`fills` 逐项 typed 正数严格递增、`filled_quantity`/`fill_price`
+     与 fills 一致），非法 → `Decode`；缺省 fills → 空不伪造；不重试/不重定向/不换键/不本地重复累加；
+     403 `live_disabled`→`Api`+Permission、mock 400→Validation；
+  2. `AClient::reconcile(day)`：只读 GET（不受 gate/mock_only 限制）；严格公历 `YYYY-MM-DD`（不 trim、零 HTTP、
+     不引入 chrono）；`ReconcileReport{day,ok,diffs,extra}` + `is_ok()` 仅 `ok==Some(true) && diffs==Some([])`；
+     `day` 回显不一致/非法类型 → `Decode`；无副作用；
+  3. `LiveGateStatus` + `a::Health.live_gate` additive typed（缺省 `None`、缺字段 `None`/空、`is_ready()` 仅
+     `Some(true)`、无凭证泄漏、旧 golden 不变；`HealthLive` 不变）；`OrderStatusSemantic` +
+     `Order::status_semantic_kind`（`status_semantic`/`fills` 留在 `extra`，不破坏 M10/M13-3 断言）；
+     `OrderFill` 别名 + `src/lib.rs` 重导出；
+  4. `tests/live_followup.rs`（`#![cfg(feature = "client-a")]` 自动发现，**不改 Cargo.toml**）+ `docs/a-client-api.md`；
+     不改版本/CHANGELOG/Cargo.lock/依赖/features/src/error.rs/src/http.rs；不改他仓/服务端/凭证；不真钱/不部署/不 push。
+- 依赖：**已满足**（a_server M18 已验收/合入；main 2026-12-29 08:41Z 立项指令 `msg-20261229-482118-r50h`）；复用 M12。
+- 压缩计划 / ETA（用户 2026-12-29 16:38 CST `msg-20261229-533818-o0b6` 要求压缩关键路径）：12-29 09:30Z 前
+  TODO `todo_ready` + commit_request；10:30Z 前 test red lane；15:00Z 前 todo green；17:00Z 前 verify+accept；
+  12-30 12:00Z 前 commit 合入（不 push），供 ft_slicing M95 接入并留出 12-30 Air/ops 闭环窗口。
 
 ### M15 — A 股驻留 mock scoped cancel/replace（M13 阻塞解除；等 a_server M20 契约）
 

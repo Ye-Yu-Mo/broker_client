@@ -72,7 +72,7 @@
 | BC-L5 | 审批/回滚演练接口与只读 preflight（panic/resume/health/health_live） | 客户端接口 **M12 已合并**；演练 ops_request 另批 | 真实账户启用须用户最终批准；00635U 12-29 09:00–09:30 CST 测试单走 ops 直调 VPS HTTP |
 | BC-L6 | 消费方 pin/适配（ex_monitor/ft_slicing/console） | 另立（他仓）；proxy 14:40 决定：ft_slicing 暂用本地 path 依赖 `../broker_client`（按 canonical SHA 记录，不 crates.io publish） | M12 合并后各仓自行升级；pin/版本由 main/user 协调 |
 | BC-L7 | 版本/发布（0.5.x tag/publish） | 用户决定；M12 合并后再定 0.5.0 版本/CHANGELOG | agent 不 tag/push/publish |
-| BC-L8 | A live typed 后续：`sync_order`/`fills[]`/`reconcile`/`health.live_gate` | **M14 草案 `TODO-M14.md`（planned；不 claim/spawn）** | 依赖 a_server M18 B3/B4 契约；等 main 确认 + 契约定稿后转 todo_ready |
+| BC-L8 | A live typed 后续：`sync_order`/`fills[]`/`reconcile`/`health.live_gate` | **M14 `TODO-M14.md` todo_ready（2026-12-29；a_server M18 已验收/合入 `eb023e7`/`3d82a40`；TDD red→green→verify→accept 压缩 12-29→12-30）** | 契约定稿（`docs/live-20261228-contract.md`）；main 12-29 08:41Z 立项 + 用户 16:38 CST 压缩关键路径；影响文件 5 个（`src/client/a/{mod,types}.rs`、`src/lib.rs`、`tests/live_followup.rs`、`docs/a-client-api.md`）；不依赖 M20 |
 | BC-L9 | A 驻留 mock scoped cancel/replace | **M15 草案 `TODO-M15.md`（planned；不 claim/spawn）** | a_server 已立 M20 原子 scope cancel（12-29 12:30 起，M18 合入后）；等 M20 契约；M13 阻塞记录 |
 
 ## 3. 安全边界（硬规则）
