@@ -34,10 +34,47 @@ fn encode_path_segment(value: &str) -> String {
 }
 
 fn validate_resting_order_id(id: &str) -> Result<()> {
-    if id.trim().is_empty() || matches!(id, "." | "..") {
+    let trimmed = id.trim();
+    if trimmed.is_empty() || matches!(trimmed, "." | "..") {
         return Err(Error::InvalidRequest(
             "invalid client_order_id path segment".to_owned(),
         ));
+    }
+    Ok(())
+}
+
+fn validate_reconcile_day(day: &str) -> Result<()> {
+    let invalid = || {
+        Error::InvalidRequest(format!(
+            "invalid day {day:?}: expected a real calendar date in YYYY-MM-DD"
+        ))
+    };
+    let bytes = day.as_bytes();
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes[..4].iter().all(|byte| byte.is_ascii_digit())
+        || !bytes[5..7].iter().all(|byte| byte.is_ascii_digit())
+        || !bytes[8..].iter().all(|byte| byte.is_ascii_digit())
+    {
+        return Err(invalid());
+    }
+    let year = day[0..4].parse::<u32>().map_err(|_| invalid())?;
+    let month = day[5..7].parse::<u32>().map_err(|_| invalid())?;
+    let day_of_month = day[8..10].parse::<u32>().map_err(|_| invalid())?;
+    if !(1..=9999).contains(&year) || !(1..=12).contains(&month) || day_of_month == 0 {
+        return Err(invalid());
+    }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return Err(invalid()),
+    };
+    if day_of_month > days_in_month {
+        return Err(invalid());
     }
     Ok(())
 }
@@ -286,6 +323,24 @@ impl AClient {
     /// Calls `GET /v1/metrics` and returns the raw Prometheus text.
     pub async fn metrics(&self) -> Result<String> {
         self.http.get_text("/v1/metrics").await
+    }
+
+    /// Calls `GET /v1/reconcile?day=YYYY-MM-DD` and returns a typed,
+    /// validated reconciliation report (M14, read-only).
+    ///
+    /// This endpoint is read-only and is **not** gated by the live write gate
+    /// or `with_mock_only`. `day` must be an exact real Gregorian calendar date
+    /// in `YYYY-MM-DD` form; invalid dates are rejected with
+    /// [`crate::Error::InvalidRequest`] before any HTTP. Response validation is
+    /// fail-closed: a mismatched `day` or non-finite diff value maps to
+    /// [`crate::Error::Decode`].
+    pub async fn reconcile(&self, day: &str) -> Result<ReconcileReport> {
+        validate_reconcile_day(day)?;
+        let report: ReconcileReport = self
+            .a_get_with_query("/v1/reconcile", &[("day", day)])
+            .await?;
+        report.validate_reconcile_receipt(day)?;
+        Ok(report)
     }
 
     // ------------------------------------------------------------------
@@ -562,6 +617,41 @@ impl AClient {
             encode_path_segment(client_order_id)
         );
         self.a_post(&path, request).await
+    }
+
+    /// Calls `POST /v1/orders/{client_order_id}/sync` and returns the
+    /// validated live order receipt (M14, a_server M18).
+    ///
+    /// Gate order (all zero HTTP, [`crate::Error::InvalidRequest`]):
+    /// 1. `with_mock_only(true)` rejects with a `mock-only` message;
+    /// 2. a closed live write gate rejects with a message naming
+    ///    `live write gate` and `approval`;
+    /// 3. `client_order_id` must be non-blank and not `.` / `..`.
+    ///
+    /// The request is a single-hop `POST` with body `{}`: redirects are never
+    /// followed and 5xx/timeouts are never retried. The response is validated
+    /// fail-closed (`client_order_id`, `status_semantic`, `is_final`, `mock`,
+    /// `symbol`, `fills[]`, `filled_quantity`, `fill_price`); any violation
+    /// maps to [`crate::Error::Decode`] and an unvalidated receipt is never
+    /// returned. Repeated syncs only parse the server's cumulative values and
+    /// never accumulate fills locally.
+    pub async fn sync_order(&self, client_order_id: &str) -> Result<Order> {
+        if self.mock_only {
+            return Err(Error::InvalidRequest(
+                "mock-only client rejects sync_order".to_owned(),
+            ));
+        }
+        if !self.live_write_gate_open() {
+            return Err(Error::InvalidRequest(live_write_gate_message("sync_order")));
+        }
+        validate_resting_order_id(client_order_id)?;
+        let path = format!("/v1/orders/{}/sync", encode_path_segment(client_order_id));
+        let receipt: Order = self
+            .resting_http()?
+            .post_json(&path, &serde_json::json!({}))
+            .await?;
+        receipt.validate_sync_receipt(client_order_id)?;
+        Ok(receipt)
     }
 
     /// Calls `POST /v1/control/panic`.

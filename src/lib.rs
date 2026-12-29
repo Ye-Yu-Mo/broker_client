@@ -40,9 +40,10 @@ pub use client::AClient;
 #[cfg(feature = "client-a")]
 pub use client::a::{
     AEvent, AccountFunds, BrokerAAccountKind, BrokerAAccountView, BrokerAMockAccountSummary,
-    Cached, CancelRequest, InitMockAccountRequest, ListOrdersQuery, MockPosition,
-    NotifyTestResponse, Order, PanicRequest, Pnl, PositionView, RefreshResponse, ReplaceRequest,
-    Trade, Transaction,
+    Cached, CancelRequest, InitMockAccountRequest, ListOrdersQuery, LiveGateStatus, MockPosition,
+    NotifyTestResponse, Order, OrderFill, OrderStatusSemantic, PanicRequest, Pnl, PositionView,
+    ReconcileDiff, ReconcileDiffKind, ReconcileReport, RefreshResponse, ReplaceRequest, Trade,
+    Transaction,
 };
 
 #[cfg(feature = "client-a")]

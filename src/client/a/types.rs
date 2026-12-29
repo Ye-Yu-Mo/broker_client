@@ -362,6 +362,88 @@ pub struct RestingMockFill {
     pub filled_at_ms: u64,
 }
 
+/// Typed live-order fill entry (M14, a_server M18 `fills[]`).
+///
+/// Alias of [`RestingMockFill`]; the wire shape
+/// `{seq, price, quantity, filled_at_ms}` is identical.
+pub type OrderFill = RestingMockFill;
+
+/// Machine-readable order status semantics sent by a_server M16+ as
+/// `status_semantic` (M14).
+///
+/// Exact snake_case on the wire; unknown values never decode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderStatusSemantic {
+    /// Submitted locally, not yet sent to the broker.
+    Pending,
+    /// The broker is accepting the order.
+    Filling,
+    /// Working: submitted, unfilled or partially filled.
+    Working,
+    /// Partially filled, still open.
+    PartiallyFilled,
+    /// Fully filled (terminal).
+    Filled,
+    /// Rejected by the broker or risk checks (terminal).
+    Rejected,
+    /// Failed (terminal).
+    Failed,
+    /// Cancelled (terminal).
+    Cancelled,
+    /// Needs a human to review the execution state.
+    NeedManualReview,
+}
+
+impl OrderStatusSemantic {
+    /// Parses the exact snake_case wire value. Case-sensitive; unknown
+    /// values return `None`.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "pending" => Some(Self::Pending),
+            "filling" => Some(Self::Filling),
+            "working" => Some(Self::Working),
+            "partially_filled" => Some(Self::PartiallyFilled),
+            "filled" => Some(Self::Filled),
+            "rejected" => Some(Self::Rejected),
+            "failed" => Some(Self::Failed),
+            "cancelled" => Some(Self::Cancelled),
+            "need_manual_review" => Some(Self::NeedManualReview),
+            _ => None,
+        }
+    }
+
+    /// Returns the snake_case wire value.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Filling => "filling",
+            Self::Working => "working",
+            Self::PartiallyFilled => "partially_filled",
+            Self::Filled => "filled",
+            Self::Rejected => "rejected",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::NeedManualReview => "need_manual_review",
+        }
+    }
+
+    /// Returns `true` only for the terminal semantics (`filled`, `rejected`,
+    /// `failed`, `cancelled`).
+    pub fn is_final(&self) -> bool {
+        matches!(
+            self,
+            Self::Filled | Self::Rejected | Self::Failed | Self::Cancelled
+        )
+    }
+}
+
+pub(crate) fn sync_receipt_error(source: &str) -> crate::Error {
+    crate::Error::Decode {
+        body: String::new(),
+        source: format!("invalid sync receipt: {source}"),
+    }
+}
+
 /// A scope-checked M17 resting mock order returned by GET or match.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RestingMockOrder {
@@ -533,6 +615,150 @@ impl Order {
     /// dedicated resting endpoints validate the history before returning.
     pub fn fills(&self) -> Vec<RestingMockFill> {
         self.decode_fills().unwrap_or_default()
+    }
+
+    /// Returns the typed M14 `status_semantic` value from `extra`.
+    ///
+    /// Missing, non-string or unknown values return `None` (never guessed).
+    /// The raw `status_semantic` stays in [`Self::extra`].
+    pub fn status_semantic_kind(&self) -> Option<OrderStatusSemantic> {
+        self.extra
+            .get("status_semantic")
+            .and_then(Value::as_str)
+            .and_then(OrderStatusSemantic::parse)
+    }
+
+    /// Validates an a_server M18 `POST /v1/orders/{id}/sync` receipt.
+    ///
+    /// Fail-closed: any missing, malformed or contradictory field returns
+    /// [`crate::Error::Decode`]; an unvalidated receipt is never returned.
+    pub(crate) fn validate_sync_receipt(
+        &self,
+        requested_client_order_id: &str,
+    ) -> crate::Result<()> {
+        if requested_client_order_id.is_empty()
+            || self.client_order_id.as_deref() != Some(requested_client_order_id)
+        {
+            return Err(sync_receipt_error("client_order_id mismatch"));
+        }
+        if self.mock != Some(false) {
+            return Err(sync_receipt_error("expected a real (mock=false) order"));
+        }
+        if self.dry_run == Some(true) {
+            return Err(sync_receipt_error("dry_run order in sync receipt"));
+        }
+        if !matches!(self.symbol.as_deref(), Some(symbol) if !symbol.trim().is_empty()) {
+            return Err(sync_receipt_error("missing or blank symbol"));
+        }
+        let semantic = self
+            .extra
+            .get("status_semantic")
+            .and_then(Value::as_str)
+            .and_then(OrderStatusSemantic::parse)
+            .ok_or_else(|| sync_receipt_error("missing or unknown status_semantic"))?;
+        let Some(is_final) = self.is_final else {
+            return Err(sync_receipt_error("missing is_final"));
+        };
+        if is_final != semantic.is_final() {
+            return Err(sync_receipt_error(
+                "is_final disagrees with status_semantic",
+            ));
+        }
+
+        let fills = self.decode_sync_fills()?;
+        let total_quantity: f64 = fills.iter().map(|fill| fill.quantity).sum();
+        if !total_quantity.is_finite() {
+            return Err(sync_receipt_error("invalid fill quantities"));
+        }
+        match self.filled_quantity {
+            None => {
+                if !fills.is_empty() {
+                    return Err(sync_receipt_error(
+                        "missing filled_quantity for non-empty fills",
+                    ));
+                }
+            }
+            Some(quantity) => {
+                if !quantity.is_finite() || quantity < 0.0 {
+                    return Err(sync_receipt_error("invalid filled_quantity"));
+                }
+                if fills.is_empty() {
+                    if quantity != 0.0 {
+                        return Err(sync_receipt_error(
+                            "filled_quantity must be zero when fills is empty",
+                        ));
+                    }
+                } else {
+                    let tolerance = 1e-6_f64.max(1e-9 * total_quantity.abs().max(quantity.abs()));
+                    if (quantity - total_quantity).abs() > tolerance {
+                        return Err(sync_receipt_error("fills disagree with filled_quantity"));
+                    }
+                }
+            }
+        }
+
+        match (fills.is_empty(), self.fill_price) {
+            (true, None) => {}
+            (true, Some(_)) => {
+                return Err(sync_receipt_error(
+                    "fill_price must be absent when fills is empty",
+                ));
+            }
+            (false, None) => {
+                return Err(sync_receipt_error("missing fill_price for non-empty fills"));
+            }
+            (false, Some(price)) => {
+                if !price.is_finite() || price <= 0.0 {
+                    return Err(sync_receipt_error("invalid fill_price"));
+                }
+                if total_quantity <= 0.0 {
+                    return Err(sync_receipt_error("invalid fill quantities"));
+                }
+                let weighted = fills
+                    .iter()
+                    .map(|fill| fill.price * fill.quantity)
+                    .sum::<f64>()
+                    / total_quantity;
+                let tolerance = 1e-6 * price.abs().max(1.0);
+                if !weighted.is_finite() || (weighted - price).abs() > tolerance {
+                    return Err(sync_receipt_error(
+                        "fill_price disagrees with weighted fill average",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn decode_sync_fills(&self) -> crate::Result<Vec<OrderFill>> {
+        let Some(raw) = self.extra.get("fills") else {
+            return Ok(Vec::new());
+        };
+        let items = raw
+            .as_array()
+            .ok_or_else(|| sync_receipt_error("fills must be an array"))?;
+        let mut fills = Vec::with_capacity(items.len());
+        let mut previous_seq = 0_u64;
+        for item in items {
+            let fill: OrderFill = serde_json::from_value(item.clone())
+                .map_err(|_| sync_receipt_error("malformed fills"))?;
+            if fill.seq <= previous_seq {
+                return Err(sync_receipt_error(
+                    "fill seq must be positive, unique and strictly increasing",
+                ));
+            }
+            if !fill.price.is_finite() || fill.price <= 0.0 {
+                return Err(sync_receipt_error("fill price must be finite and positive"));
+            }
+            if !fill.quantity.is_finite() || fill.quantity <= 0.0 {
+                return Err(sync_receipt_error(
+                    "fill quantity must be finite and positive",
+                ));
+            }
+            previous_seq = fill.seq;
+            fills.push(fill);
+        }
+        Ok(fills)
     }
 
     /// Returns `true` only when the server explicitly marked this record as a
@@ -716,6 +942,10 @@ impl Order {
         match normalized.as_str() {
             "pending" => Some(OrderState::Pending),
             "filling" => Some(OrderState::Filling),
+            // M14: a_server M18 sync maps panel `部分成交` to the English
+            // `PartiallyFilled` status. Additive mapping; existing strings keep
+            // their M10/M13 semantics below.
+            "partiallyfilled" => Some(OrderState::PartiallyFilled),
             // Server semantics: live/dry-run `Filled` = reported/working;
             // mock `Filled` = immediate full fill (terminal); `Confirmed` is
             // the live filled state.
@@ -898,6 +1128,35 @@ pub struct HealthLive {
     pub extra: Value,
 }
 
+/// M18 additive live readiness block from `/health` / `/v1/health`.
+///
+/// Every field is optional: missing or `null` values stay `None` and are
+/// never defaulted to `false`/`true`. Unknown keys are preserved in
+/// [`Self::extra`] without being promoted to typed fields.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct LiveGateStatus {
+    /// Whether live trading is enabled on the server.
+    #[serde(default)]
+    pub live_enabled: Option<bool>,
+    /// Whether every server-side live prerequisite is satisfied.
+    #[serde(default)]
+    pub live_ready: Option<bool>,
+    /// Blocking reason keys (never credential values).
+    #[serde(default)]
+    pub blocking_reasons: Vec<String>,
+    /// Unknown response fields.
+    #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
+    pub extra: Value,
+}
+
+impl LiveGateStatus {
+    /// Returns `true` only when the server explicitly reported
+    /// `live_ready == true`.
+    pub fn is_ready(&self) -> bool {
+        self.live_ready == Some(true)
+    }
+}
+
 /// Structured health state returned by `GET /v1/health`.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 pub struct Health {
@@ -1002,9 +1261,114 @@ pub struct Health {
     /// Configuration generation counter.
     #[serde(default)]
     pub config_generation: Option<u64>,
+    /// M18 additive live readiness details; `None` for older payloads.
+    #[serde(default)]
+    pub live_gate: Option<LiveGateStatus>,
     /// Unknown response fields.
     #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
     pub extra: Value,
+}
+
+/// One local-vs-account difference from `GET /v1/reconcile?day=YYYY-MM-DD`.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct ReconcileDiff {
+    /// Difference kind; known values are described by [`ReconcileDiffKind`].
+    /// Unknown kinds are preserved verbatim.
+    pub kind: String,
+    /// Stock symbol.
+    pub symbol: String,
+    /// Local order/fill aggregate.
+    pub local: f64,
+    /// Account snapshot aggregate.
+    pub account: f64,
+    /// Unknown response fields.
+    #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
+    pub extra: Value,
+}
+
+/// Known `kind` values emitted by `GET /v1/reconcile`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReconcileDiffKind {
+    /// Local net filled quantity vs snapshot position total.
+    PositionQuantity,
+    /// Local sell minus buy amount vs snapshot transaction sum.
+    CashChange,
+    /// Local absolute turnover vs snapshot absolute transaction sum.
+    Turnover,
+}
+
+impl ReconcileDiffKind {
+    /// Parses the exact snake_case wire value; unknown kinds return `None`.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "position_quantity" => Some(Self::PositionQuantity),
+            "cash_change" => Some(Self::CashChange),
+            "turnover" => Some(Self::Turnover),
+            _ => None,
+        }
+    }
+
+    /// Returns the snake_case wire value.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::PositionQuantity => "position_quantity",
+            Self::CashChange => "cash_change",
+            Self::Turnover => "turnover",
+        }
+    }
+}
+
+/// Read-only reconciliation report from `GET /v1/reconcile?day=YYYY-MM-DD`.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct ReconcileReport {
+    /// Echoed day (`YYYY-MM-DD`), when present.
+    #[serde(default)]
+    pub day: Option<String>,
+    /// Server verdict; missing/`null` stays `None` (never treated as true).
+    #[serde(default)]
+    pub ok: Option<bool>,
+    /// Differences; missing/`null` stays `None` (fail-closed).
+    #[serde(default)]
+    pub diffs: Option<Vec<ReconcileDiff>>,
+    /// Unknown response fields.
+    #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
+    pub extra: Value,
+}
+
+pub(crate) fn reconcile_receipt_error(source: &str) -> crate::Error {
+    crate::Error::Decode {
+        body: String::new(),
+        source: format!("invalid reconcile receipt: {source}"),
+    }
+}
+
+impl ReconcileReport {
+    /// Returns the diffs, or an empty slice when `diffs` is missing/`null`.
+    pub fn diffs(&self) -> &[ReconcileDiff] {
+        self.diffs.as_deref().unwrap_or(&[])
+    }
+
+    /// Fail-closed reconciliation verdict: `true` only when the server
+    /// explicitly reported `ok == true` **and** sent an empty `diffs` array.
+    pub fn is_ok(&self) -> bool {
+        self.ok == Some(true) && self.diffs.as_ref().is_some_and(Vec::is_empty)
+    }
+
+    pub(crate) fn validate_reconcile_receipt(&self, requested_day: &str) -> crate::Result<()> {
+        if let Some(day) = self.day.as_deref() {
+            if day != requested_day {
+                return Err(reconcile_receipt_error("day does not match request"));
+            }
+        }
+        if let Some(diffs) = &self.diffs {
+            for diff in diffs {
+                if !diff.local.is_finite() || !diff.account.is_finite() {
+                    return Err(reconcile_receipt_error("non-finite diff value"));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Request body for `POST /v1/orders`.

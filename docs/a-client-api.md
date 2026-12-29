@@ -576,6 +576,144 @@ assert!(live.live_write_gate_open());
   `resume()`（`POST /v1/control/resume`）；错误同样经 `class()` 分级（如 403 `write_not_approved`
   → `Permission`，503 → `ServerError`）。真实启用/演练执行须用户最终批准并走 ops 流程。
 
+## M14 A 股 live typed 后续（`sync_order` / `fills[]` / `reconcile` / `health.live_gate`）
+
+全部 additive，不改既有 `Order` 字段布局、`extra` 透传与 M12 门禁。对应服务端
+`stock_broker_a_server` M18（`docs/live-20261228-contract.md` §1/§4/§6/§7、`docs/api.md`）。
+消费方 `ft_slicing` M95 只依赖本客户端 typed API（D111，不裸 HTTP）。
+
+### `POST /v1/orders/{client_order_id}/sync` → `AClient::sync_order`
+
+只读刷新 live 订单状态并返回经校验的 `Order`（不点按钮、不撤改、不合成成交）。
+
+**门禁顺序（固定，全部零 HTTP `Error::InvalidRequest`）**：
+
+1. `with_mock_only(true)` → 消息含 `mock-only`（优先于 live gate，即使 gate 打开也拒绝；mock 单走
+   `match_resting_mock_orders`）；
+2. `!live_write_gate_open()` → 消息含 `live write gate` 与 `approval`（`with_live_writes(true)` 且
+   approval id trim 非空才放行）；
+3. `client_order_id` 校验：trim 后非空且不是 `.` / `..`。
+
+**单跳 HTTP**：放行后仅发一次 `POST /v1/orders/{encode_path_segment(id)}/sync`，请求体 `{}`，
+`Content-Type: application/json`；路径保留 `-` 字面（不编码成 `%2D`）。复用独立单跳客户端
+（`redirect::Policy::none()`）：`302/307` 不跟随、收到即 `Err`；`5xx`/timeout 仅 1 次请求、不重试、
+不换键、不降级为 GET。
+
+**响应字段（a_server M18）与 fail-closed 校验**（任一不满足 → `Error::Decode`，绝不返回未校验回执）：
+
+| M18 字段 | 客户端位置 | 校验规则 |
+|---|---|---|
+| `client_order_id` | `Order.client_order_id` | 必须存在且与请求精确一致 |
+| `status_semantic` | `Order.extra["status_semantic"]`（`status_semantic_kind()`） | 必须存在、字符串、`OrderStatusSemantic::parse` 成功（精确 snake_case） |
+| `is_final` | `Order.is_final` | 必须存在且等于 `status_semantic.is_final()`（仅 `filled`/`rejected`/`failed`/`cancelled` 为 true） |
+| `mock` | `Order.mock` | 必须 `Some(false)`（缺失/`true` → 错误） |
+| `dry_run` | `Order.dry_run` | 不得为 `Some(true)` |
+| `symbol` | `Order.symbol` | 必须存在且 trim 非空 |
+| `fills[]` | `Order.extra["fills"]`（`Order::fills()` → `Vec<OrderFill>`） | 缺省 → 空（契约空成交时省略，不伪造）；`null`/非数组 → 错误；每项必须有 `seq:u64`/`price:f64`/`quantity:f64`/`filled_at_ms:u64`，`seq >= 1` 且严格递增（重复/乱序 → 错误），`price`/`quantity` 有限且 `> 0`；非法项不静默跳过 |
+| `filled_quantity` | `Order.filled_quantity` | `Some(q)` 须有限非负；空 fills 时须 `Some(0.0)` 或缺失，非空 fills 时缺失 → 错误；非空时与 `Σfills.quantity` 在 `max(1e-6, 1e-9·max(|sum|,|q|))` 内一致 |
+| `fill_price` | `Order.fill_price` | 空 fills 时须为 `None`；非空 fills 时须 `Some(p)` 有限 `> 0`，与加权均价 `Σ(price·qty)/Σqty` 在 `1e-6·max(1,|p|)` 内一致 |
+
+- `OrderFill` 是既有 `RestingMockFill` 的类型别名（`{seq, price, quantity, filled_at_ms}`），不重复定义。
+- 状态语义：live wire `Filled` → `OrderStatusSemantic::Working`/`OrderState::Working`（非终态）；
+  `Confirmed` → `Filled`（终态）；`PartiallyFilled` → `PartiallyFilled`（M14 additive 英文映射）。
+  `Order::status_semantic_kind()` 只读 `extra`，不把 `status_semantic` 移出 `extra`；缺失/非字符串/未知 → `None`。
+- 重复 sync 同一映射到服务端累计值：每次重新解析，客户端不在本地累加 `fills()` 或 `filled_quantity`。
+- 调用方用 `is_final()` / `state()` / `status_semantic_kind()` / `filled_quantity_value()` /
+  `remaining_quantity(ordered)` / `filled_delta(previous)` / `fills()` / `fill_price`。
+
+**错误映射**（保留 `Error::Api{code,message,detail,status}` / `Error::Http` 原文；`ErrorClass` 沿用 M12）：
+
+| HTTP / 场景 | 服务端 code | `Error` | `class()` |
+|---|---|---|---|
+| 401 | 任意 | `Api{status: Some(401)}` | `Authentication` |
+| 403 | `live_disabled` / `symbol_not_allowed` / `market_closed` | `Api{status: Some(403)}` | `Permission` |
+| 400 | mock 订单/`dry_run`/空 COID | `Api{status: Some(400)}` | `Validation` |
+| 404 | 订单不存在 | `Api{status: Some(404)}` | `NotFound` |
+| 409 | 幂等冲突 | `Api{status: Some(409)}` | `IdempotencyConflict` |
+| 500 / 502 / 503 | 内部/执行失败/Unavailable | `Api{status: Some(5xx)}` | `ServerError` |
+| timeout | — | `Timeout` | `Timeout` |
+| 连接失败 | — | `Transport` | `Transport` |
+| HTTP 2xx 但违反上表校验 | — | `Decode` | `Decode` |
+
+### `GET /v1/reconcile?day=YYYY-MM-DD` → `AClient::reconcile(day)`
+
+只读对账，**不受** live write gate 或 `with_mock_only(true)` 限制（gate 关闭时照常可调用），只发 GET、
+无写副作用。
+
+- **严格日期校验（零 HTTP）**：必须精确 `YYYY-MM-DD`（长度 10，位置 4/7 为 `-`，其余 ASCII 数字；不 trim，
+  前后空白、URL 编码、时间戳、`YYYYMMDD` 均拒），且为真实公历日期（月 1..=12，日不超过当月天数，
+  闰年 `%4==0 && (%100!=0 || %400==0)`，年份 `0001..=9999`）；非法 → `Error::InvalidRequest`
+  （消息含 `invalid day` 与 `YYYY-MM-DD`）。不引入 `chrono` 等新依赖。
+- **响应校验**：`ReconcileReport { day: Option<String>, ok: Option<bool>, diffs: Option<Vec<ReconcileDiff>>, extra }`；
+  `ReconcileDiff { kind: String, symbol: String, local: f64, account: f64, extra }`（四项必填，缺失/类型错 → `Decode`）。
+  `report.day` 若为 `Some(d)` 必须等于请求 `day`（不一致 → `Decode`）；`local`/`account` 非有限 → `Decode`；
+  report 与 diff 的未知字段分别保留在各自 `extra`。未知 `kind` 保留原始字符串，不丢弃/不改名。
+- **`is_ok()` 语义（fail-closed）**：仅当 `ok == Some(true)` **且** `diffs == Some([])` 时为 `true`；
+  `ok` 缺失/`null`/`false`、`ok=true` 但 `diffs` 缺失/非空 → 一律 `false`。`diffs()` 返回切片，`None` → 空切片。
+- `ReconcileDiffKind`：`PositionQuantity`（`position_quantity`）、`CashChange`（`cash_change`）、
+  `Turnover`（`turnover`）+ `parse(&str) -> Option<Self>` / `as_str()`。
+- **错误映射**：400 `invalid_day` → `Validation`；409 `screen_locked` → `Error::Api{code: "screen_locked",
+  status: Some(409)}`（`class()` 沿用 M12 状态回退为 `IdempotencyConflict`，**消费方按 `code` 判断锁屏**，不改
+  `error.rs`）；503 `account_read_empty` → `ServerError`；401 → `Authentication`；500 → `ServerError`。
+
+### `Health.live_gate`（M18 additive typed）
+
+- `Health.live_gate: Option<LiveGateStatus>`（`health_info()` 返回；`health()` 原始 `Value` 不变）：
+  - `LiveGateStatus { live_enabled: Option<bool>, live_ready: Option<bool>, blocking_reasons: Vec<String>,
+    extra: Value }`；逐字段 `#[serde(default)]`；缺失/`null` 的布尔保持 `None`（绝不默认 `false`/`true`），
+    `blocking_reasons` 缺失 → 空；未知键保留在 `extra`（不提升为字段）；类型非法 → `Decode`。
+  - `LiveGateStatus::is_ready()` 仅当 `live_ready == Some(true)` 时为 `true`。
+  - 旧 payload 无 `live_gate`（或 `null`）→ `None`，既有 golden 不变。
+  - `HealthLive`（`GET /v1/health/live`）**不变**，不携带 `live_gate`。
+- 不合成、不打印任何 token/凭证值；`live_gate` 与启动自检仅含键名/原因。
+
+### 与 a_server M18 对齐与 `ft_slicing` M95 用法
+
+`OrderStatusSemantic` 9 变体与 M18 `status_semantic` 逐字对齐：`pending`、`filling`、`working`、
+`partially_filled`、`filled`、`rejected`、`failed`、`cancelled`、`need_manual_review`；终态仅
+`filled`/`rejected`/`failed`/`cancelled`（与 server `is_final_for_mock` 一致）。
+
+```rust,no_run
+use broker_client::{AClient, OrderStatusSemantic, ReconcileDiffKind};
+
+async fn follow_up(
+    client: &AClient,
+    client_order_id: &str,
+    day: &str,
+) -> Result<(), broker_client::Error> {
+    // 1) live 订单状态回执（单跳 POST，不重试不跟随重定向）。
+    let order = client.sync_order(client_order_id).await?;
+    match order.status_semantic_kind() {
+        Some(OrderStatusSemantic::Filled) => {
+            let _fills = order.fills(); // Vec<OrderFill>
+            let _avg = order.fill_price;
+        }
+        Some(OrderStatusSemantic::PartiallyFilled) => {
+            let _remaining = order.remaining_quantity(300.0);
+            let _delta = order.filled_delta(0.0);
+        }
+        _ => {}
+    }
+
+    // 2) 只读对账（gate 关闭也可调用）。
+    let report = client.reconcile(day).await?;
+    if !report.is_ok() {
+        for diff in report.diffs() {
+            let _kind = ReconcileDiffKind::parse(&diff.kind);
+            let _ = (&diff.symbol, diff.local, diff.account);
+        }
+    }
+
+    // 3) 健康就绪（仅 live_ready == Some(true) 才 is_ready）。
+    let health = client.health_info().await?;
+    if let Some(gate) = health.live_gate.as_ref() {
+        let _ready = gate.is_ready();
+        let _reasons = &gate.blocking_reasons;
+    }
+    Ok(())
+}
+```
+
 ## 只读账户视图（console 用）
 
 只读、无写请求、脱敏：不包含 `raw` 面板原文、token、Cookie 或完整物理账号。

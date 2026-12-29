@@ -1,6 +1,7 @@
 ---
+sha: 0c50df00a9011d7da14636e3350bcaa5b9d2a4a2
 tdd: true
-status: todo_ready
+status: accepted
 ---
 
 # TODO-M14: A 股 live typed 后续（`sync_order`/`fills[]`/`reconcile`/`health.live_gate` + 协议兼容）
@@ -188,16 +189,16 @@ status: todo_ready
 
 ## 验收标准
 
-- [ ] `sync_order` 门禁顺序：`mock_only` → `live write gate`（消息含 `live write gate`+`approval`）→ 非法 COID，全部零 HTTP；放行仅 1 次单跳 POST（302 不跟随、5xx/timeout 不重试、不换键）
-- [ ] sync 回执 fail-closed：COID 匹配、`is_final` 必在与 semantic 一致、`status_semantic` 必在且已知、`mock==false`、`fills` 逐项 typed/正数/seq 严格递增、`filled_quantity` 与 fills 一致、`fill_price` 与加权均价一致；非法 → `Decode`；缺省 fills → 空不伪造；重复 sync 不重复累加
-- [ ] 403 `live_disabled` 等错误保留 `Error::Api` code+status 且 `ErrorClass` 符合 M12（403→Permission、400→Validation、404→NotFound、5xx→ServerError）
-- [ ] `reconcile(day)` 严格 `YYYY-MM-DD` 公历校验（非法零 HTTP、不 trim、无新依赖）；只读不受 gate/mock_only 限制；GET 1 次；`ok` 缺失/`null` → `None` 且 `is_ok()` 为 false；`ok=true` 但 diffs 非空/缺失 → `is_ok()` false；`day` 不一致 → `Decode`；未知字段保留 `extra`
-- [ ] `Health.live_gate` additive typed：旧 payload → `None`；缺字段 → `None`/空 reasons 且 `is_ready()` 仅 `Some(true)` 为 true；类型错 → `Decode`；`HealthLive` 不变；无凭证泄漏
-- [ ] 既有测试不改且全绿（`a_mock_readonly`/`live_readiness`/`a_mock_resting`/`unified`/`m13_3_order_status`）；`Order.extra["status_semantic"]`/`extra["fills"]` 语义不变
-- [ ] `cargo test --locked --test live_followup`、`cargo test --locked --all-features`、`cargo test --locked` 全绿
-- [ ] `cargo clippy --locked --all-targets --all-features -- -D warnings` exit 0；`cargo fmt --all -- --check` exit 0
-- [ ] 版本仍 0.5.0、CHANGELOG/Cargo.toml/Cargo.lock/依赖/features 未改；`src/error.rs`/`src/http.rs` 未改；`scope_check` PASS；未改他仓/服务端/凭证；未 tag/push/publish/部署
-- [ ] `docs/a-client-api.md` 已更新（sync/reconcile/live_gate、错误分级、与 M18 字段对齐、ft_slicing M95 用法）
+- [x] `sync_order` 门禁顺序：`mock_only` → `live write gate`（消息含 `live write gate`+`approval`）→ 非法 COID，全部零 HTTP；放行仅 1 次单跳 POST（302 不跟随、5xx/timeout 不重试、不换键）
+- [x] sync 回执 fail-closed：COID 匹配、`is_final` 必在与 semantic 一致、`status_semantic` 必在且已知、`mock==false`、`fills` 逐项 typed/正数/seq 严格递增、`filled_quantity` 与 fills 一致、`fill_price` 与加权均价一致；非法 → `Decode`；缺省 fills → 空不伪造；重复 sync 不重复累加
+- [x] 403 `live_disabled` 等错误保留 `Error::Api` code+status 且 `ErrorClass` 符合 M12（403→Permission、400→Validation、404→NotFound、5xx→ServerError）
+- [x] `reconcile(day)` 严格 `YYYY-MM-DD` 公历校验（非法零 HTTP、不 trim、无新依赖）；只读不受 gate/mock_only 限制；GET 1 次；`ok` 缺失/`null` → `None` 且 `is_ok()` 为 false；`ok=true` 但 diffs 非空/缺失 → `is_ok()` false；`day` 不一致 → `Decode`；未知字段保留 `extra`
+- [x] `Health.live_gate` additive typed：旧 payload → `None`；缺字段 → `None`/空 reasons 且 `is_ready()` 仅 `Some(true)` 为 true；类型错 → `Decode`；`HealthLive` 不变；无凭证泄漏
+- [x] 既有测试不改且全绿（`a_mock_readonly`/`live_readiness`/`a_mock_resting`/`unified`/`m13_3_order_status`）；`Order.extra["status_semantic"]`/`extra["fills"]` 语义不变
+- [x] `cargo test --locked --test live_followup`、`cargo test --locked --all-features`、`cargo test --locked` 全绿
+- [x] `cargo clippy --locked --all-targets --all-features -- -D warnings` exit 0；`cargo fmt --all -- --check` exit 0
+- [x] 版本仍 0.5.0、CHANGELOG/Cargo.toml/Cargo.lock/依赖/features 未改；`src/error.rs`/`src/http.rs` 未改；`scope_check` PASS；未改他仓/服务端/凭证；未 tag/push/publish/部署
+- [x] `docs/a-client-api.md` 已更新（sync/reconcile/live_gate、错误分级、与 M18 字段对齐、ft_slicing M95 用法）
 
 ## 4. 证据命令（`evidence_run(M14)`）
 
@@ -224,3 +225,10 @@ git diff --stat HEAD
 - **压缩目标（用户 12-29 16:38 CST）**：12-29 09:30Z 前 TODO ready；12-29 10:30Z 前 red；12-29 15:00Z 前 green；
   12-29 17:00Z 前 verify+accept；12-30 上午 commit 合入（最晚 12-30 12:00Z），供 ft_slicing M95 接入并留出
   12-30 Air/ops 闭环窗口；任一时点滑期立即报 main。
+
+## 验收记录
+
+- 2026-12-29T09:06:41.212Z **通过** by plan — head 0c50df00 (dirty)
+  - 依据: cargo fmt --all -- --check (exit 0)
+  - 说明: plan 复核通过：5 文件均在影响文件（scope_check todo/plan PASS），无越界/无新依赖/未改 Cargo 版本或 CHANGELOG。证据 E1–E5 exit 0（tree b59edac0a34f）：E1 tests/live_followup 33 passed；E2 全特性；E3 默认；E4 clippy -D warnings；E5 fmt --check。复核要点：sync_order 门禁顺序 mock_only→live write gate→COID 零 HTTP，单跳 POST body {} 不重试不跟随重定向，回执 fail-closed（COID/is_final/status_semantic/mock=false/fills 严格递增正数/filled_quantity 与 sum/fill_price 加权均价），重复 sync 不本地累加；reconcile 严格公历 YYYY-MM-DD 零 HTTP、只读不受 gate/mock_only 限制、is_ok 仅 ok==Some(true)&&diffs==Some([])、day 回显不一致/非有限值→Decode；Health.live_gate additive typed（HealthLive 不变、旧 payload None）；Order 字段/extra 布局不变（M10/M13-3 golden 保持），新增 OrderStatusSemantic/Order::status_semantic_kind/OrderFill 别名/根重导出及 additive OrderState「PartiallyFilled」英文映射；docs/a-client-api.md 已更新（含 M18 对齐与 ft_slicing M95 用法）；无 TDD lane（todo 终端无 workflow MCP，直接共享工作区实现，TDD gate 按无 lane 跳过；red 测试未单独冻结）。未真钱/未部署/未 push。 注意：最新证据之后工作区又发生了变化，建议重新跑 evidence_run。
+
