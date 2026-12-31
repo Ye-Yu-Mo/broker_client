@@ -181,3 +181,17 @@
   （其余路径断言如 `C%2FR1`、`C%2FR1/cancel` 已正确，不动；格式化保持 cargo fmt --check 通过。）
   修正后执行：`git diff -- tests/ft_lifecycle.rs` 自查仅上述路径字面量变化；重跑并 evidence_run 全量验证（cargo test --locked --no-default-features --features client-ft、--all-features、--locked、clippy -D warnings、fmt --check、git diff --stat HEAD，逐条 exit 0）；报告新 sha256 与 ready 报告；`milestone_complete(M11)`；close Q-broker_client-M11-001（resolution 记：方案 A + plan 授权 todo 仅路径字面量修正，plan 在 verify spawn 用 handoff_note 重锁 tests/ft_lifecycle.rs 新 sha256）。plan 负责 T4 文档待你补全（务必新增 docs/ft-client-contract.md + docs/ft-client-api.md 更新）。不要 commit_request；不要 worker_done/退出，停在本会话等 plan。
 - resolution: 方案 A（Q-broker_client-M11-001=A）已执行：保持 strict encode_path_segment（`-`→`%2D`、`/`→`%2F`）与 replace path 使用原单 client_order_id；不改 src/config.rs、不改既有 get_order 字节/契约。按 plan 授权仅修 tests/ft_lifecycle.rs 路径字面量（清单 12 处字面量/14 行：L802&832、L1549&1622、L1811&1895、L1919、L2000&2046、L2062&2103、L2145），未改测试名/断言结构/响应体/调用参数/语义；新 sha256=626d3ecdde208a9651c96ca18abc2a7b7714b6666d0f066ebc014dfbfafdfa3e（plan verify 时以 handoff_note 重锁）。全量 evidence E2–E7 exit 0；scope_check PASS；TODO-M11 仅由 workflow milestone_claim 写入 status: implementing。
+
+## Q-broker_client-M16-001 [closed] to: PLAN
+- from: todo
+- lane: M16
+- date: 2026-12-31
+- blocking: yes（clippy -D warnings 被冻结测试文件自身 lint 挡住，待 plan 定夺后继续 milestone_complete/verify）
+- context: M16 green 实现已完成：`cargo test --locked --test a_reconcile_coverage` 23/23 通过（E2），`cargo test --locked --all-features`（E3）、`cargo test --locked`（E4）、`cargo fmt -p broker_client -- --check`（E6）均 exit 0。但验收命令 `cargo +1.89.0 clippy --locked --all-targets --all-features -- -D warnings` exit 101（E5），唯一错误在冻结红测 tests/a_reconcile_coverage.rs:1208：`json!(2026_12_31)` 触发 `clippy::inconsistent_digit_grouping`（建议 `20_261_231` 或 `20261231`）。该文件 sha256 仍为冻结值 cfcd3454…，TODO/任务要求不得修改。已验证：src/lib 侧 `cargo +1.89.0 clippy --locked --lib --all-features -- -D warnings` exit 0；`--all-targets ... -A clippy::inconsistent_digit_grouping` exit 0（仅诊断，未作为证据）。请问如何处置？
+- options:
+  - A: 由 test 修 tests/a_reconcile_coverage.rs（如改为 json!(20_261_231) 或 json!(20261231)）并更新 handoff sha256，todo 重跑 clippy 证据
+  - B: plan 批准以 `cargo +1.89.0 clippy --locked --lib --all-features -- -D warnings` 替代（测试文件 lint 不属实现范围）
+  - C: plan 批准 clippy 命令追加 `-A clippy::inconsistent_digit_grouping`（仅豁免该 lint）
+- recommendation: A（保持验收命令不变；改动仅一个数字字面量，不改断言语义）
+- answer: 选 A：授权在冻结红测 tests/a_reconcile_coverage.rs 做一处最小修正——第 1208 行 `json!(2026_12_31)` 改为 `json!(20261231)`（仅数字字面量写法，断言语义与值 20261231 不变；用 Edit 工具，禁止 sed 等）。改后：1) 重新计算 sha256；2) 跑 `cargo test --locked --test a_reconcile_coverage` 确认仍全绿；3) 重跑完整 evidence 命令（含 `cargo +1.89.0 clippy --locked --all-targets --all-features -- -D warnings` 与 `cargo fmt -p broker_client -- --check`，真实 rc）；4) milestone_complete 并 alert plan（报新 sha256/evidence id/rc）；5) 按问题协议应用结论并 close Q-broker_client-M16-001（resolution 写明该 1 处字面量修正与精确新 sha256，plan 在 verify spawn 用 handoff_note 重锁 handoff）。注意：这是冻结测试的 Plan 授权例外，不得做其它任何测试改动。
+- resolution: 按 plan 选项 A 执行：tests/a_reconcile_coverage.rs:1208 仅 1 处字面量 `json!(2026_12_31)` → `json!(20261231)`（不改断言语义/其它测试）；新 sha256 = 2b0b522f72e4aa68cd96f3c7fd915fb520326f2305d667eb01aa971254adcb0c。重跑证据全部 exit 0：E8 a_reconcile_coverage 23/23、E9 --all-features、E10 默认测试、E11 clippy +1.89.0 --all-targets --all-features -D warnings、E12 fmt --check、E13 diff stat。M16 已 milestone_complete 进入 review。
