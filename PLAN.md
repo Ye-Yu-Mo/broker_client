@@ -1,6 +1,6 @@
 # PLAN: broker_client — A/TW 客户端契约对齐
 
-> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + mpt `status` / 本文件 §5–§6；0.5.0 已于 2026-12-31 发布，M1–M14/M16–M22 已验收/已提交，M15 planned-blocked）
+> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + mpt `status` / 本文件 §5–§6；0.5.0 已于 2026-12-31 发布，M1–M14/M16–M22 已验收/已提交，M15 planned-blocked，M23 docs-only todo_ready）
 > 版本：v0.4.x → v0.5.0（**0.5.0 已于 2026-12-31 发布**：crates.io 0.5.0 / tag `v0.5.0` → `38ee702`；见 `docs/release-0.5.0.md` §5）　日期：2026-12-22　作者：plan@broker_client
 > 程序阶段：P1　状态：active
 > 契约：`broker-http-v1` @ `stock_broker_a_server@v0.4.1`（pinned_sha 4abff1f；v0.4.2 未打 tag，pin 由 main/user 决定）
@@ -62,6 +62,7 @@
 | M20 | 文档真源收口（docs-only：`docs/index.md` 索引 + `last_verified` + SUPERSEDED 横幅 + README 现状刷新） | 新建 `docs/index.md` 真源表（主题 → 权威文档 → `last_verified` → owner；PLAN=里程碑状态真源、`docs/index.md`=文档索引真源、handoff 冻结、evidence 机器写入、agent-questions 流程记录；历史归档口径；事实优先级 代码/git/线上实测 > 文档）；`README.md`/`PLAN.md`/主题文档头部加 `last_verified`（2026-12-31 + canonical HEAD `ec622fa` + 校验方式 `git rev-parse HEAD` + PLAN 状态）；历史 `TODO-M1..M14/M16..M19` 文首 SUPERSEDED 横幅（保留原位、不删历史；TODO-M15 仍 planned/blocked 不标）；历史快照文档原位 SUPERSEDED（`12-28-live-critical-path.md`、`a-client-coverage-audit.md`、`broker-a-mock-readonly-scoping.md`、`m13-3-a-order-status-mapping.md`）；`README.md` 现状与代码/git 一致并指向 `docs/index.md` | 见 `TODO-M20.md` 验收标准；**accepted/committed**（`TODO-M20.md`；docs-only；Linus 🟢；E1/E2/E3 exit 0；主提交 `afc89933`；approval `ap-mybqcecd-1fa11e`；plan `milestone_accept` force，docs-only 无 TDD lane；不部署/不 push；见 §6 M20） | 2026-12-31 用户指示（audit 连续 4/4 FAIL 文档真源类）+ broker-main 派单 item 275；docs-only；不重开代码 lane；不 push |
 | M21 | 第二波代码自查 P1 最小修复（BC-1/BC-2/BC-3/BC-5/BC-6/BC-7；离线 TDD，只改 broker_client） | BC-1 `Cached.cached_at`/`AEvent::QueryCacheHit.cached_at` 兼容 a_server 数值 epoch-ms 与字符串（类型保持 `Option<String>`，数值归一十进制字符串；真实 a_server 响应样本回归）；BC-2 A/TW WS `connect` 用 `config.timeout` 超时 + A 侧 15s text ping/过滤 pong/30s 读空闲 + TW 90s 读空闲，超时发 additive `Unknown{type_name:"_idle_timeout"}` 并重连（不改 a_server）；BC-3 A/TW WS 复用 `ClientConfig.auth_method`（TW 文档注明服务端只认 Bearer）；BC-5 共享 `HttpClient` `.retry(reqwest::retry::never())`；BC-6 共享 `HttpClient` 统一 `redirect::Policy::none()`（写端点不跟随 307/308）；BC-7 live `submit_order` 与 `ReplaceRequest::validate` finite/>0 共享校验（零 HTTP）；`tests/m21_p1_fixes.rs` + `src/client/{a,tw}/ws_test.rs` + `docs/a-client-api.md`/`docs/tw-client-api.md`/`docs/index.md` | 见 `TODO-M21.md` 验收标准；**accepted/committed**（lane commit `6db2e19` → merge `9f31c1a`；approval `ap-mybwirhe-d9a871`；TDD E1 red → E2–E7 green → E8–E16 verify 全 rc=0；Linus 🟢；见 §6 M21） | Proxy 2027-01-01 01:2x CST 裁定（BC-5/BC-6 升 P1 并入；BC-3 顺手修；BC-7 小并入；只合源码不发布 0.5.1；BC-12/13 属 trading_protocol 另立小 M）+ broker-main 同意（msg_c9ec31557eca）；审查报告 `/tmp/broker-code-review-20270101/broker_client_protocols.md`；不发布/不 tag/不 push/不部署/不改他仓 |
 | M22 | 文档 `last_verified` 去 HEAD 写死（audit FAIL-1；docs-only） | 全部权威文档头部 `last_verified` 改 HEAD-agnostic（日期 + 代码基线 `142cc76` +「其后仅 docs-only 提交，HEAD 以 `git log -1` 为准」+ 校验方式）；`docs/index.md` 文档规则 1 改为不写死 canonical HEAD；README/PLAN/index/a-client-api/tw-client-api/ft-client-api/ft-client-contract/r12-loopback/release-0.5.0 与 4 篇历史快照头部统一口径；索引表补 `TODO-M22.md` 行 | 见 `TODO-M22.md` 验收标准；**accepted/committed**（docs-only；主提交 `1e43184`（13 files，approval `ap-mybv51gl-faeb38`）+ README `fef31eb`（broker-main）；plan accept force；Linus 🟢；见 §6 M22） | audit-main 抽检 broker_client（draw `20261231T174537Z-162486`）FAIL-1（item 335，broker-main 2027-01-01 派单 msg_f703bf41c357）；仅 docs；不改 src/tests/Cargo/版本；不部署/不 push |
+| M23 | 收口状态行与文档索引口径对齐（audit FAIL-1/FAIL-2；docs-only） | `TODO-M21.md:9`/`TODO-M22.md:9` 正文状态行改「已验收/已提交」（写受验/merge sha 与 approval；TDD/流程描述移至下一行）；`docs/index.md:8` 历史归档口径改「最新收口记录：TODO-M22.md（docs-only）/ TODO-M21.md（代码）；TODO-M20 及之前为历史归档」；`:25`/`:26` 表行改指向 M21/M22 最新收口记录（M19/M20 为历史），顺查 `:27–:29`/`:35`（补 M21 handoff）/`:36`（证据日志 `M1..M21`）；补 `TODO-M23.md` 行；PLAN 补 M23 行/§6 | 见 `TODO-M23.md` 验收标准；**todo_ready**（docs-only，无 TDD lane；plan 直接 commit_request → broker-main 批准 → commit；不 push） | 收口抽检（draw `20261231T231529Z-a3fd5c`，HEAD `9351726`，branch `release/v0.4.1`）FAIL-1/FAIL-2（console-main 抽检，Proxy 转 broker-main）；仅 docs；不改 src/tests/Cargo/版本/冻结 evidence/handoff；不部署/不 push |
 
 ## 6. 里程碑详情
 
@@ -721,4 +722,20 @@
 - 边界：docs-only；不改 src/tests/Cargo/Cargo.lock/版本/CHANGELOG；不跑 cargo；不部署/不 push；编辑只用 Edit/Write（§6.15）。
 - 交付物/验收：见 `TODO-M22.md` 验收标准。
 - 证据要求：`TODO-M22.md` §2（`rg` 无 `canonical HEAD` 命中、`git diff --check` exit 0、`git diff --stat` 仅 docs）。
+- 风险 / 回滚：纯文档；回滚 = revert 本 M 提交。
+
+### M23 — 收口状态行与文档索引口径对齐（audit FAIL-1/FAIL-2；docs-only）
+
+- 状态：**todo_ready**（docs-only，无 TDD lane；plan 直接 `commit_request` → broker-main 批准 → commit；不 push；2027-01-01）。
+- 背景：M21（代码）/ M22（docs-only）均已验收/已提交，但收口抽检（console-main draw `20261231T231529Z-a3fd5c`；HEAD `9351726`，branch `release/v0.4.1`）发现 2 项低影响 docs-only FAIL：
+  1. **FAIL-1**：`TODO-M21.md:9` 与 `TODO-M22.md:9` 正文状态行仍为「todo_ready（TDD：…）/（docs-only…）」，与 frontmatter `status: accepted`、PLAN §6 已记 accepted/committed 矛盾（`TODO-M21.md` §收口记录自述已验收/已提交）；
+  2. **FAIL-2**：`docs/index.md:8`「`TODO-M20.md` 为最新收口记录」与 `:25`「最新已验收里程碑记录（M19…）」/`:26`「最新文档收口记录（M20…）」过时（M21/M22 已收口）。
+  - 观察（非阻塞，本 M 不做）：`src/client/a/types.rs` 3369 行等大文件建议另立小 M 拆；M22 docs-only 无 evidence 文件（TODO-M22 未要求，非缺证，index 已注记）。
+- 目标（详见 `TODO-M23.md`）：
+  1. `TODO-M21.md:9`、`TODO-M22.md:9` 正文状态行改「已验收/已提交」（写受验/merge sha 与 approval）；TDD/流程描述移至下一行；确保 TODO 正文/frontmatter/PLAN §6 三处一致；
+  2. `docs/index.md:8` 历史归档口径改为「最新收口记录：`TODO-M22.md`（docs-only）/ `TODO-M21.md`（代码）；`TODO-M20.md` 及之前为历史归档」（保留 SUPERSEDED 说明与历史内容）；`:25`/`:26` 表行指向 M21/M22 最新收口记录（M19/M20 保留为历史）；`:27`/`:28` 由「现行 TODO」改「最新收口 TODO」；补 `TODO-M23.md` 行；`:35` 补 M21 handoff、`:36` 证据日志范围更新为 `M1..M21`（注明 M22 docs-only 无 evidence 文件）；
+  3. 新建 `TODO-M23.md`；`PLAN.md` 补 M23 行/§6；`scope_check` PASS、`evidence_run` 记录只读校验（grep 文本断言 + `git diff --check` exit 0）。
+- 边界：docs-only；不改 `src/**`/`tests/**`/`Cargo.toml`/`Cargo.lock`/版本/CHANGELOG；不改冻结 `docs/milestones/**/handoff.md` 与手写 `docs/evidence/*.jsonl`；不跑 cargo；不部署/不 push；编辑只用 Edit/Write（根 `CLAUDE.md` §6.15）。
+- 交付物/验收：见 `TODO-M23.md` 验收标准。
+- 证据要求：`evidence_run(M23)` 记录 `TODO-M23.md` §2 命令（grep 断言 + `git diff --check` exit 0 + `git diff --stat` 仅 docs）。
 - 风险 / 回滚：纯文档；回滚 = revert 本 M 提交。

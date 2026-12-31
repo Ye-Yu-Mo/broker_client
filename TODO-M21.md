@@ -6,7 +6,8 @@ status: accepted
 
 # TODO-M21: 第二波代码自查 P1 最小修复（BC-1/BC-2/BC-3/BC-5/BC-6/BC-7；broker_client）
 
-> 对应 PLAN：`PLAN.md` §5/§6 M21　状态：**todo_ready（TDD：test red → plan 审 red → todo green → test verify → plan accept）**
+> 对应 PLAN：`PLAN.md` §5/§6 M21　状态：**已验收/已提交**（lane commit `6db2e19` → merge `9f31c1a`；approval `ap-mybwirhe-d9a871`；TDD red E1 → green E2–E7 → verify E8–E16 全 rc=0；Linus 🟢；详见 §收口记录）
+> 流程（TDD，已完成）：test red → plan 审 red → todo green → test verify → plan accept → commit
 > 程序阶段：P1　事实基准：2027-01-01 canonical `66c33c5`（`release/v0.4.1`；crate 0.5.0 已发布，M1–M20 已验收/已提交）
 > 决策依据：Proxy 2027-01-01 01:2x CST 裁定（BC-5/BC-6 升 P1 并入本批；BC-3 顺手修；BC-7 小则并入；只合源码不发布 0.5.1；BC-12/13 CI 门禁另立小 M 排后）+ broker-main 同意（回复 msg_c9ec31557eca）。
 > 依据文件：只读审查报告 `/tmp/broker-code-review-20270101/broker_client_protocols.md`（BC-1..BC-7；每项已经 plan 对源码/服务端只读复核，结论见 §0）。

@@ -6,7 +6,8 @@ status: accepted
 
 # TODO-M22: 文档 last_verified 去 HEAD 写死（audit FAIL-1；docs-only）
 
-> 对应 PLAN：`PLAN.md` §5/§6 M22　状态：**todo_ready（docs-only，无 TDD lane；plan 直接 commit_request → broker-main 批准 → commit，不 push）**
+> 对应 PLAN：`PLAN.md` §5/§6 M22　状态：**已验收/已提交**（`1e43184` + README `fef31eb`；approval `ap-mybv51gl-faeb38`；plan accept force；Linus 🟢；详见 §收口记录）
+> 流程（docs-only，已完成）：无 TDD lane；plan 直接 commit_request → broker-main 批准 → commit（不 push）
 > 程序阶段：P1　事实基准：2027-01-01 canonical `142cc76`（M21 docs 立项已提交；其后源码改动由 M21 TDD lane 另行提交）
 > 决策依据：audit-main 抽检 broker_client（draw `20261231T174537Z-162486`）报 **FAIL-1 文档 HEAD 写死**（item 335；broker-main 2027-01-01 核对并派单，msg_f703bf41c357）：
 > `README.md:3` last_verified 写死 canonical HEAD `ec622fa`（实际已前进到 `142cc76`）、`docs/index.md:3` 写 `66c33c5`、`docs/index.md:42` 文档规则 1 仍要求「日期 + canonical HEAD + 校验方式」→ 每次提交都会让 last_verified 立即过期。
