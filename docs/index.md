@@ -1,6 +1,6 @@
 # broker_client 文档真源索引
 
-> last_verified: 2027-01-01（代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` §5/§6；本轮 M22 索引口径统一：全部本地链接目标存在）
+> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` §5/§6；本轮 M21 收口索引更新：全部本地链接目标存在）
 > **真源分工**：`PLAN.md` 是里程碑状态真源（状态只由 mpt-workflow `milestone_*` 工具改，不手改状态行）；
 > 本文件 `docs/index.md` 是文档索引真源（主题 → 权威文档 → `last_verified` → owner）。
 > 事实优先级：**代码/git/线上实测 > 文档**。
@@ -24,7 +24,7 @@
 | 0.5.0 发布 runbook / 发布结果（发布命令仅用户执行） | [`release-0.5.0.md`](release-0.5.0.md) | 2026-12-31（末更 2026-12-31；M19；M22 改 HEAD-agnostic） | plan@broker_client |
 | 最新已验收里程碑记录（M19 验收记录与收口） | [`TODO-M19.md`](../TODO-M19.md) §验收记录 / §收口记录 | 2026-12-31 | plan@broker_client |
 | 最新文档收口记录（M20，本轮到 docs 真源收口） | [`TODO-M20.md`](../TODO-M20.md) §验收记录 / §收口记录 | 2026-12-31 | plan@broker_client |
-| 现行 TODO（M21：第二波自查 P1 修复 BC-1/2/3/5/6/7；`todo_ready`，TDD） | [`TODO-M21.md`](../TODO-M21.md) | 2027-01-01（新建） | plan@broker_client |
+| 现行 TODO（M21：第二波自查 P1 修复 BC-1/2/3/5/6/7；`accepted/committed`，TDD） | [`TODO-M21.md`](../TODO-M21.md) | 2027-01-01（accepted/committed：lane `6db2e19` → merge `9f31c1a`） | plan@broker_client |
 | 现行 TODO（M22：文档 `last_verified` 去 HEAD 写死，audit FAIL-1；docs-only） | [`TODO-M22.md`](../TODO-M22.md) | 2027-01-01（accepted/committed：`1e43184` + README `fef31eb`） | plan@broker_client |
 | 现行 TODO 草案（M15：`planned`，blocked-by a_server M20；未归档） | [`TODO-M15.md`](../TODO-M15.md) | 2026-12-31（索引核对；未改） | plan@broker_client |
 | A 股订单状态映射（M10 历史设计记录；`status_semantic` 已由 M14 typed 化） | [`m13-3-a-order-status-mapping.md`](m13-3-a-order-status-mapping.md) | 2026-12-31（**SUPERSEDED**；当前接口以 `a-client-api.md` 为准） | plan@broker_client |

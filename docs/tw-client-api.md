@@ -1,6 +1,6 @@
 # Client API 文档
 
-> last_verified: 2027-01-01（代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；本轮 M21 核对）
+> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；本轮 M21 核对）
 > 文档索引见 [`docs/index.md`](index.md)。
 
 本文档面向接入 stock-broker-tw-server 的客户端开发者，覆盖 HTTP API 与 WebSocket 推送。
