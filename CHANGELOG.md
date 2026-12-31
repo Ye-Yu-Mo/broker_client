@@ -32,12 +32,18 @@
 - 文档：`docs/a-client-api.md` 增加 broker-a 模拟盘执行（D165 重试/幂等契约：提交前未受理失败 5min 后幂等重试 1 次、已受理不重发、跨日不补、mock 成交后不可撤单、server 同键回放含 `Failed`/跨账户 400）与只读账户视图章节；`README.md` 示例
 - `FtClient::submit_order_routed(route_key, &SubmitOrderRequest)`：`POST /v1/orders?route_key=<percent-encoded trimmed route_key>`，按 `route_key` 路由到唯一虚拟子账户，不发送 `account`（即使配置了默认账户）；空/空白 `route_key` 与只读写门下 `dry_run=false` 均在发送 HTTP 前返回 `Error::InvalidRequest`（零 HTTP），`dry_run=true` 始终允许，真实写入需 `with_allow_writes(true)`；响应解析 `replayed: true` 幂等回放并保留 `result`/`extra` 未知字段；`422 route_error` / `limit_exceeded`、`409 idempotency_conflict`、`403 write_not_approved` 映射为 `Error::Api`，非 JSON 非 2xx 保留 `Error::Http`；既有 `submit_order(account, ..)`、`cancel_order` 签名、行为与请求字节不变
 - 测试：`tests/ft_route_key.rs`（wiremock）覆盖 `submit_order_routed` 路径/查询串/请求体、空 `route_key` 与写门零 HTTP、`dry_run=true` 默认客户端可调、`with_allow_writes(true)` 真实提交、`replayed:true` 解析、上述错误映射，以及既有 account 提交请求体逐字节回归
+- A 股 `Filled`/`Confirmed` typed 状态统一映射（M10，`119cd1ca` / merge `e361b455`）：`a::Order.is_final: Option<bool>`（显式字段优先，旧响应缺省 `None` 走既有 fallback）、mock `Filled`=成交终态、`Order::is_final()`、统一 `OrderStatus.is_final`；测试 `tests/m13_3_order_status.rs`；文档 `docs/m13-3-a-order-status-mapping.md`
+- `FtClient` typed 撤改/部分成交/查询（M11，`00002c16` / merge `7ded5b33`）：`FtOrderState`、`OrderUpdate` / `QueryOrderResponse` helpers、`ReplaceOrderRequest` / `ReplaceOrderResponse`、`replace_order` / `replace_order_routed` / `cancel_order_routed`；写门与幂等 fail-closed；测试 `tests/ft_lifecycle.rs`
+- A/TW live 写门禁默认关（M12，`fd24729f` / merge `9f1fc7b8`）：`with_live_writes` 默认 `false`、`with_live_approval`、`live_write_gate_open`（未显式开启 live gate 的 live 写请求零 HTTP 拒绝；mock/dry-run/mock 账户例外），A/TW 部分成交/余量/增量 helper，`ErrorClass` + `Error::{class,is_retryable,is_ambiguous,is_definite}`；测试 `tests/live_readiness.rs`；文档 `docs/12-28-live-critical-path.md`
+- A 股 DCA 驻留 mock 客户端（M13，`d76c169c` / merge `dadef091`）：`AClient::submit_resting_mock_order` / `get_resting_mock_order` / `match_resting_mock_orders`、`RestingMockOrder` / `RestingMockFill`、mock-only 零 HTTP 门禁；测试 `tests/a_mock_resting.rs`
+- A 股 live typed 后续（M14，`ebdaae6b`）：`AClient::sync_order`（回执 fail-closed）、`AClient::reconcile(day)`、`ReconcileReport` / `ReconcileDiff` / `ReconcileDiffKind`、`LiveGateStatus` + `a::Health.live_gate`、`OrderStatusSemantic` + `Order::status_semantic_kind`、`OrderFill` 别名；测试 `tests/live_followup.rs`（33 tests）
 
 ### Changed
 
 - 版本号升至 `0.5.0`（`Cargo.toml` / `Cargo.lock`，仅 `broker_client` 本包版本；不新增依赖）
 - 文档：`docs/ft-client-api.md` 方法路由表新增 `submit_order_routed`，错误处理表补充 `replayed` 幂等回放语义与 `route_error`/`limit_exceeded`/409/403 说明；`README.md` 增加 routed 提交简短示例
 - 发布准备（本地完成，未打 tag / 未 push / 未 `cargo publish`）：`cargo test --locked --all-features`、`cargo test --locked`、clippy、fmt、`cargo package --list --allow-dirty`、`cargo publish --dry-run --locked --allow-dirty` 检查通过
+- 文档收口（M18）：`CHANGELOG.md` 补 M10–M14 条目；`README.md` 按 `infra/inventory/services.yaml`（2026-12-29 只读）更新 `stock_broker_ft_server` 部署状态（leaf `127.0.0.1:8789`，`ft-broker-http.service`，dry-run；仅 loopback），并将 0.5.0 状态改为发布已获用户批准（item 121）、tag/push/`cargo publish` 由用户本人执行（尚未执行）
 
 ---
 

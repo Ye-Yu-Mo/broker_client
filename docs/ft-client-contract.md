@@ -1,9 +1,10 @@
 # FtClient ↔ stock_broker_ft_server 端点契约（v1，草案定稿 2026-12-17）
 
 > 状态：**本仓事实源（FT HTTP JSON v1）**，与 `stock_broker_ft_server/docs/m8-draft.md`（Q-stock_broker_ft_server-006=A）
-> 对齐。`stock_broker_ft_server` 的 **M8/M13 HTTP 服务端（`127.0.0.1:8789`，仅 loopback）已实现/提交
-> 但未部署**；本仓 `FtClient`（feature `client-ft`）按本契约落 typed 模型 + wiremock 测试，并在
-> M6/R12 用两端本地 loopback 示例联调（见 `docs/r12-loopback.md`，不部署、不连真实非凸）。
+> 对齐。`stock_broker_ft_server` 的 **M8/M13 HTTP 服务端（`127.0.0.1:8789`，仅 loopback）** 已登记部署于 leaf
+> （`ft-broker-http.service`，dry-run；`infra/inventory/services.yaml` 2026-12-29 只读 active；本仓不负责部署、不写
+> 未验证的运维事实）；本仓 `FtClient`（feature `client-ft`）按本契约落 typed 模型 + wiremock 测试，并在
+> M6/R12 用两端本地 loopback 示例联调（见 `docs/r12-loopback.md`；不连真实非凸/不真钱）。
 >
 > 依据：用户硬规则（2026-12-17）「所有下单必须走 `broker_client` crate，不得直接请求 broker server」；
 > `trading_protocol` v1 不变，HTTP JSON 是 `FtClient` ↔ server 传输层，语义与 M6 `wire::convert` 一致。

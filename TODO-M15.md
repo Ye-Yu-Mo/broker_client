@@ -5,7 +5,7 @@ status: planned
 
 # TODO-M15: A 股驻留 mock scoped cancel/replace（M13 阻塞解除；等 a_server M20 契约）
 
-> 对应 PLAN：`PLAN.md` §5/§6 M15　状态：**planned（草案，待 main 确认 + a_server M20 契约定稿；不 claim/spawn 实现）**
+> 对应 PLAN：`PLAN.md` §5/§6 M15　状态：**planned — blocked-by a_server M20（延后；a_server M20 仍 planned/未交付）**（草案，待 main 确认 + a_server M20 契约定稿/落地；不 claim/spawn 实现）
 > 程序阶段：P1　事实基准：2026-12-28（canonical `9f1fc7b8`，M12 已合并；M1–M13 已交付）
 > 决策依据：D206/D228 解除（用户 2026-12-28 14:52 CST 恢复 A/TW 定投准备）；代理 2026-12-28 14:40
 > 技术决定（a_server 立 M20 原子 scope cancel/replace 契约；main 14:41/14:46 转）；M13 交付说明
@@ -20,6 +20,8 @@ status: planned
 
 ## 0. 依赖与前置（未满足前不进入 todo_ready）
 
+- **blocked-by a_server M20（延后，2026-12-31）**：a_server PLAN/status 显示 M20 仍为 `planned`（未交付/未合并）；
+  本节契约为草案，M15 延后，不 claim/spawn，待 a_server M20 落地/验收后由 main 确认再转 `todo_ready`。
 - **服务端契约**：`stock_broker_a_server` M20（`PLAN.md` §6 M20，2026-12-28 14:40 代理决定；排期
   12-29 12:30 起，M18 合入后；**仅离线 mock-only**）。对接字段（草案，以 M20 `docs/mock-resting-scope-contract.md`
   + `TODO-M20.md` 定稿为准）：

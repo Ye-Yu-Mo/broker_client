@@ -6,7 +6,7 @@ tdd: true
 
 # TODO-M11: `FtClient` typed 撤改/部分成交/查询 + 写门/幂等 fail-closed（D188/D176 S1-C 配套；wiremock/fixture）
 
-> 对应 PLAN：`PLAN.md` §5/§6 M11　状态：todo_ready（待实现）
+> 对应 PLAN：`PLAN.md` §5/§6 M11　状态：**accepted/committed**（TODO 验收 sha `5a258b33`；实现 lane commit `00002c16` → merge canonical `7ded5b33`；不 push/不部署）
 > 程序阶段：P1　事实基准：2026-12-24（HEAD `e1ef7b1`，broker_client 0.5.0；M1–M10 已交付）
 > 决策依据：D188（root `528dbff`）第 2 项：`broker_client` typed FtClient cancel/replace/部分成交（并行服务端
 > lane 解耦）；D176/Q-root-132=A 方案 1 + ft_slicing `docs/research/dca-plan1-execution-contract.md` §9.1

@@ -398,7 +398,8 @@ mock 下单可通过可选 `account` 字段指定结算到哪个模拟账户（�
 ## broker-a 模拟盘执行（D165，`AClient`）
 
 本组 API 面向定投拆单等「只走 broker-a 模拟盘」的调用方（`ft_slicing`），以及 console 的
-只读账户展示。均为非破坏增量（M8 新增，随 `broker_client` 0.5.0 首次发布；0.5.0 尚未打 tag 或发布）。
+只读账户展示。均为非破坏增量（M8 新增，随 `broker_client` 0.5.0 首次发布；用户 item 121 已批准 0.5.0 发布，
+tag/push/`cargo publish` 由用户本人执行，尚未打 tag 或发布）。
 
 ### D165 重试/幂等契约
 

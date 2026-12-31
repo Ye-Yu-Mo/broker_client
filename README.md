@@ -32,7 +32,7 @@ cargo build --all-features                 # 全部客户端及可用的 WebSock
 |---|---|---|
 | `AClient` | [A 股 / 同花顺 server](https://github.com/Ye-Yu-Mo/stock_broker_a_server) | `http://127.0.0.1:8787` |
 | `TwClient` | [stock-broker-tw-server](https://github.com/Ye-Yu-Mo/stock-broker-tw-server) | `http://127.0.0.1:8000` |
-| `FtClient` | `stock_broker_ft_server`（服务端 M8/M13 尚未部署） | `http://127.0.0.1:8789`（仅 loopback） |
+| `FtClient` | `stock_broker_ft_server`（已登记部署于 leaf `127.0.0.1:8789`（`ft-broker-http.service`，dry-run；infra inventory 2026-12-29 只读 active）） | `http://127.0.0.1:8789`（仅 loopback） |
 
 A 股与台股客户端都支持 `Authorization: Bearer <token>` 和 `X-Auth-Token: <token>`。
 默认使用 `Bearer`；A 股 server 同时接受 `X-Auth-Token`。
@@ -46,9 +46,10 @@ A 股客户端额外支持：
 
 启用 `client-ft` 后，使用 `ClientConfig::ft_default().token(token)` 配置 Bearer token。
 客户端默认只读（`allow_writes=false`），允许模拟校验，拒绝实际提交与撤单。
-依赖的 `stock_broker_ft_server` M8/M13 HTTP 服务端已实现但**尚未部署**；`broker_client` 0.5.0 已完成发布准备
-（尚未打 tag 或发布）；当前用本地 wiremock 与 R12 本地 loopback 示例联调（需先起对端 `r12_loopback_server`，见
-[docs/r12-loopback.md](docs/r12-loopback.md)）：
+依赖的 `stock_broker_ft_server` M8/M13 HTTP 服务端已登记部署于 leaf `127.0.0.1:8789`（`ft-broker-http.service`，
+dry-run；infra inventory 2026-12-29 只读 active；仅 loopback）；`broker_client` 0.5.0 发布已获用户批准（item 121），
+tag/push/`cargo publish` 由用户本人执行（尚未执行），内容含 M5–M14；本地用 wiremock 与 R12 本地 loopback 示例联调
+（需先起对端 `r12_loopback_server`，见 [docs/r12-loopback.md](docs/r12-loopback.md)）：
 
 ```bash
 cargo run --locked --no-default-features --features client-ft --example ft_loopback_check
@@ -263,7 +264,9 @@ async fn demo() -> Result<(), broker_client::Error> {
 }
 ```
 
-`broker_client` 0.5.0 已完成本地发布准备（尚未打 tag 或发布），包含 M5/M6（`client-ft` / `FtClient`）、M7 与 M8。详见
+`broker_client` 0.5.0 发布已获用户批准（item 121），tag/push/`cargo publish` 由用户本人执行（尚未执行）；内容含
+M5–M14（`client-ft` / `FtClient`、routed 提交、broker-a 模拟盘与只读账户视图、A 股 typed 状态映射、live 写门禁、
+DCA 驻留 mock、A 股 live typed 后续）。详见 [docs/release-0.5.0.md](docs/release-0.5.0.md) 与
 [docs/a-client-api.md](docs/a-client-api.md) 的「broker-a 模拟盘执行」「只读账户视图」章节。
 
 ## WebSocket 事件

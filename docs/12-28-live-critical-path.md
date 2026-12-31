@@ -71,9 +71,9 @@
 | BC-L4 | 协议兼容回归（A replace 非原子/ TW 单字段 replace/ 错误体/幂等） | **M12 已合并 canonical `9f1fc7b8`**（wiremock） | wiremock/fixture；不连真服务 |
 | BC-L5 | 审批/回滚演练接口与只读 preflight（panic/resume/health/health_live） | 客户端接口 **M12 已合并**；演练 ops_request 另批 | 真实账户启用须用户最终批准；00635U 12-29 09:00–09:30 CST 测试单走 ops 直调 VPS HTTP |
 | BC-L6 | 消费方 pin/适配（ex_monitor/ft_slicing/console） | 另立（他仓）；proxy 14:40 决定：ft_slicing 暂用本地 path 依赖 `../broker_client`（按 canonical SHA 记录，不 crates.io publish） | M12 合并后各仓自行升级；pin/版本由 main/user 协调 |
-| BC-L7 | 版本/发布（0.5.x tag/publish） | 用户决定；M12 合并后再定 0.5.0 版本/CHANGELOG | agent 不 tag/push/publish |
-| BC-L8 | A live typed 后续：`sync_order`/`fills[]`/`reconcile`/`health.live_gate` | **M14 `TODO-M14.md` todo_ready（2026-12-29；a_server M18 已验收/合入 `eb023e7`/`3d82a40`；TDD red→green→verify→accept 压缩 12-29→12-30）** | 契约定稿（`docs/live-20261228-contract.md`）；main 12-29 08:41Z 立项 + 用户 16:38 CST 压缩关键路径；影响文件 5 个（`src/client/a/{mod,types}.rs`、`src/lib.rs`、`tests/live_followup.rs`、`docs/a-client-api.md`）；不依赖 M20 |
-| BC-L9 | A 驻留 mock scoped cancel/replace | **M15 草案 `TODO-M15.md`（planned；不 claim/spawn）** | a_server 已立 M20 原子 scope cancel（12-29 12:30 起，M18 合入后）；等 M20 契约；M13 阻塞记录 |
+| BC-L7 | 版本/发布（0.5.x tag/publish） | **用户 item 121 已批准 `broker_client 0.5.0` 发布（2026-12-31）**；tag/push/`cargo publish` 由用户本人执行（尚未执行）；agent/main 不执行；范围与命令见 `docs/release-0.5.0.md`（M10–M14 已在 0.5.0 内；M18 材料收口） | 发布后回填/下游 pin 另批（§7） |
+| BC-L8 | A live typed 后续：`sync_order`/`fills[]`/`reconcile`/`health.live_gate` | **M14 accepted/committed `ebdaae6b`**（TODO accept `0c50df00`；`tests/live_followup.rs` 33 passed；E1–E5；无 TDD lane；2026-12-30 合入 canonical，不 push/不部署） | a_server M18 契约（`docs/live-20261228-contract.md`）；后续 M16（T3）对齐 a_server M27–M29 reconcile coverage / sync `evidence`（12-31 另批） |
+| BC-L9 | A 驻留 mock scoped cancel/replace | **M15 planned — blocked-by a_server M20（延后；a_server M20 仍 `planned`/未交付；不 claim/spawn）** | a_server M20 原子 scope cancel/replace 契约落地/验收后由 main 确认再转 todo_ready；M13 阻塞记录 |
 
 ## 3. 安全边界（硬规则）
 

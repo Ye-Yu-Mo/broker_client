@@ -6,7 +6,7 @@ tdd: true
 
 # TODO-M10: M13-3（broker_client 侧）A 股 `Filled`/`Confirmed` typed 状态统一映射 + mock/live 消费方回归
 
-> 对应 PLAN：`PLAN.md` §5/§6 M10　状态：todo_ready（待实现）
+> 对应 PLAN：`PLAN.md` §5/§6 M10　状态：**accepted/committed**（TODO 验收 sha `5abcdb2b`；实现 lane commit `119cd1ca` → merge canonical `e361b455`；不 push/不部署）
 > 程序阶段：P1　事实基准：2026-12-23（HEAD `dc57486`，`broker_client 0.5.0` 发布准备完成未发布）
 > 决策依据：D172（root `3e8b79a`）第 6 条：服务端/协议 additive 暴露 `is_final`/显式映射并保持旧字段兼容；
 > `broker_client`/消费方统一映射；mock/live 统一且不破坏既有测试/golden。M13 调研
