@@ -54,6 +54,8 @@
 | M14 | A 股 live typed 后续（`sync_order`/`fills[]`/`reconcile`/`health.live_gate` + 协议兼容） | `AClient::sync_order`（单跳 POST `/v1/orders/{id}/sync`，门禁顺序 `mock_only`→live write gate→COID 全部零 HTTP；回执 fail-closed 校验 `fills[]`/`status_semantic`/`fill_price`/`is_final`/`filled_quantity`，不重试不重定向）、`AClient::reconcile(day)`（只读 GET `/v1/reconcile?day=`，严格公历 `YYYY-MM-DD` 零 HTTP、`ReconcileReport::{is_ok,diffs}` `ok` 缺失/矛盾 fail-closed）、`LiveGateStatus` + `a::Health.live_gate` additive typed、`OrderStatusSemantic` + `Order::status_semantic_kind`（`Order` 字段/`extra` 布局不变）、`OrderFill` 别名 + `src/lib.rs` 重导出、`tests/live_followup.rs`（自动发现，不改 Cargo.toml）+ `docs/a-client-api.md` | 见 `TODO-M14.md` 验收标准；**accepted/committed**（TODO accept `0c50df00`；实现 commit `ebdaae6b`；E1–E5；`tests/live_followup.rs` 33 passed；无 TDD lane（todo 共享工作区）） | a_server M18 已验收/合入（`eb023e7`/`3d82a40`，`docs/live-20261228-contract.md`）；复用 M12；不依赖 M20；m14 已合入 canonical（不 push/不部署） |
 | M15 | A 股驻留 mock scoped cancel/replace（M13 阻塞解除；等 a_server M20 契约） | `RestingMockScope{account,symbol?,parent_id?}` + `AClient::cancel_resting_mock_order`/`replace_resting_mock_order`（mock-only 必需、single-hop 写不重试不重定向、响应 fail-closed、400 `*_scope_invalid`/409 `*_scope_mismatch`/404 保留 code+status）、`tests/a_mock_resting_scope.rs` + `docs/a-client-api.md` | 见 `TODO-M15.md` 验收标准（草案，待契约定稿） | **planned — blocked-by a_server M20（延后；M20 仍 `planned`/未交付）**；a_server M20 原子 scope 契约落地/验收后由 main 确认再转 todo_ready；不 claim/spawn；不改 M13 三入口语义；不改泛用 mock-only 拒绝 |
 | M18 | 0.5.0 发布材料收口（docs-only：CHANGELOG 补 M10–M14 + PLAN/TODO 状态 + README/契约部署状态修正 + release runbook 用户命令清单） | `CHANGELOG.md` `[0.5.0]` 补 M10–M14 条目（实际合并 sha/内容）；PLAN M10–M15 行与 TODO-M10/M11/M12/M14 正文状态改为 accepted/committed 实际 SHA；M15 标 blocked-by a_server M20；`README.md` / `docs/ft-client-contract.md` / `docs/ft-client-api.md` 去掉 ft_server「尚未部署」旧话（以 infra inventory 事实为准）；`docs/release-0.5.0.md` 范围表补 M10–M14 + 用户本人发布精确命令 checklist + 复跑只读检查；M16/M17 另批（T3/T4）；不改 `src/`/`tests/`/`Cargo.toml`/`Cargo.lock`/版本 | 见 `TODO-M18.md` 验收标准 | M10–M14 已提交（`119cd1ca`/`e361b455`、`00002c16`/`7ded5b33`、`fd24729f`/`9f1fc7b8`、`d76c169c`/`dadef091`、`ebdaae6b`）；用户 item 121 已批准 0.5.0 发布（tag/push/`cargo publish` 由用户本人执行）；不 tag/push/publish |
+| M16 | A 股 `reconcile` / `sync_order` 证据 typed 对齐 a_server M27–M29（T3；additive） | `ReconcileEvidence`（`snapshot_age_ms`/`*_available`/`sources_used` 等 + `extra`）+ 新 diff kinds（`broker_activity_unrecorded`/`local_fill_unmatched`/`account_coverage_missing`/`snapshot_stale`；未知 kind 原样保留）；派生 `verified`（默认阈值 `300_000` ms，可配置）/`is_authoritative_ok()`（`is_ok()` 语义不变）；`Order::sync_evidence()`/`recovery_candidates()` typed（`evidence` 仍在 `extra`，旧 payload 兼容、畸形 fail-closed）；`tests/a_reconcile_coverage.rs` + `docs/a-client-api.md` | 见 `TODO-M16.md` 验收标准 | main@broker 109 定稿（a_server M27 `2e82d2e2` / M28 `d57dc8e7` / M29 `bb3e3d5`，canonical `23565a09`）；仅本地 wiremock；不改既有字段/`is_ok()`/版本/CHANGELOG；不部署/不真钱/不 push |
+| M17 | TwClient 只读 live gate / readiness typed（T4；additive） | `TwLiveGateState`（`closed`/`not_approved`/`open` + fail-closed `Blocked`）、`TwReadiness` / `TwSubaccountReadiness` / `TwSubaccountList` / `TwSubaccount`、`TwClient::list_subaccounts()` / `subaccount_readiness(id)`；未知/缺失/`false`(sim) 一律 fail-closed blocked；`ready_for_real_orders`/`config_mode_600`/`live_orders_blocked`/`reasons` 规则；不新增请求字段（请求体逐字节不变）；`tests/tw_readiness.rs` + `docs/tw-client-api.md` | 见 `TODO-M17.md` 验收标准 | main@broker 110 定稿（tw_server M8 `docs/api.md` §12、`subaccounts.py:581-624`、`http.py:1054-1079`；ft-main 核对真源）；仅本地 wiremock；不改既有写入口/版本/CHANGELOG；不部署/不真钱/不 push |
 
 ## 6. 里程碑详情
 
@@ -608,3 +610,46 @@
 - 验收标准：见 `TODO-M18.md` 验收标准。
 - 证据要求：`evidence_run(M18)` 记录 `TODO-M18.md` §4 命令。
 - 风险 / 回滚：纯文档；回滚 = revert 本 M 提交。
+
+### M16 — A 股 `reconcile` / `sync_order` 证据 typed 对齐 a_server M27–M29（T3；additive）
+
+- 状态：**todo_ready（2026-12-31 main@broker 批准 T3 / items #7；109 定稿口径；TDD）**。
+- 背景：12-31 T1 事故证明 `ReconcileReport::is_ok()`（仅 `ok==Some(true) && diffs==Some([])`）会把“快照陈旧/面板未读
+  导致全盲”判健康；a_server M27（`2e82d2e2`）/M28（`d57dc8e7`）/M29（`bb3e3d5`，canonical `23565a09`，未部署 Air）
+  已改为 fail-closed 并在 wire 输出 `evidence` + 新 diff kinds + sync `evidence.recovery_candidates`。本 M 只读对齐真实 wire
+  （不猜、不改 a_server），新增客户端派生 `verified` / `is_authoritative_ok()`，旧 `is_ok()` 语义不变。
+- 目标（详见 `TODO-M16.md` §0/§1；影响文件 5 个）：
+  1. `ReconcileReport.evidence: Option<ReconcileEvidence>`（`snapshot_captured_at_ms`/`snapshot_age_ms`/`positions_available`/
+     `orders_available`/`trades_available`/`transactions_day_count`/`trades_day_count`/`positions_today_qty_available`/`sources_used` +
+     `extra`）；`ReconcileDiffKind` 新增 `BrokerActivityUnrecorded`/`LocalFillUnmatched`/`AccountCoverageMissing`/`SnapshotStale`
+     （保留 M14 既有 `PositionQuantity`/`CashChange`/`Turnover`；未知 kind 原样保留不丢）；
+  2. 派生 `verified`（非 wire 字段；109 定稿规则）：`ok==true && diffs==Some([]) && evidence 全可用 && snapshot_age_ms>=0 且
+     <= 阈值 && snapshot_captured_at_ms>0`；阈值单一常量 `DEFAULT_RECONCILE_MAX_SNAPSHOT_AGE_MS = 300_000` + 带参可配置 API；
+     `is_authoritative_ok()` 仅 `verified==true` 放行；`is_ok()` 不变；
+  3. `Order::sync_evidence()` / `recovery_candidates()` typed 视图（`evidence.recovery_candidates[{contract_id,price,quantity,
+     trade_id,trade_date,trade_time}]`；`evidence` 仍在 `extra`，`Order` 布局不变；旧 payload 无 `evidence` 兼容；畸形 → `Decode`）；
+  4. `tests/a_reconcile_coverage.rs`（wiremock；旧 payload 回归 + 阈值边界 300000/300001/负值/缺失 + 已知/未知 kind + sync 候选/负例）
+     + `docs/a-client-api.md`；不改版本/CHANGELOG/Cargo/他仓；不网络/不真钱/不部署/不 push。
+- 交付物/验收：见 `TODO-M16.md` §1 与验收标准。
+- 证据要求：`evidence_run(M16)` 记录 `TODO-M16.md` §4 命令；用例名 + 真实 rc + 关键 diff 留 item 109 并发 risk-main。
+- 风险 / 回滚：全部 additive；旧 payload 无 `evidence` → `verified=false`（fail-closed）；回滚 = revert M16 提交。
+
+### M17 — TwClient 只读 live gate / readiness typed（T4；additive）
+
+- 状态：**todo_ready（2026-12-31 main@broker 批准 T4 / items #8；110 定稿口径；ft-main 核对真源；TDD）**。
+- 背景：TW 01-08 live 前置；`TwClient` 无 subaccounts/readiness/live_gate typed 只读面；tw_server M8（`docs/api.md` §12、
+  `subaccounts.py:581-624`、`http.py:1054-1079`）提供只读 `/api/v1/subaccounts` 与 `/api/v1/subaccounts/{id}/readiness`。
+- 目标（详见 `TODO-M17.md` §0/§1；影响文件 5 个）：
+  1. `TwLiveGateState`（`closed`/`not_approved`/`open` + fail-closed `Blocked`；sim `false`/未知/缺失/类型不符 → `Blocked`）；
+     `TwReadinessReason` 四枚举 + 未知 reason 原样保留；`TwReadiness`（`config_mode_600`/`ready_for_real_orders`/`reasons` +
+     `extra`；`ready_for_real_orders` 只从 readiness 读、`true` → anomaly 告警信号、`config_mode_600=false`/缺失 → 未就绪）；
+     `TwSubaccountReadiness` / `TwSubaccountList` / `TwSubaccount`（列表/详情顶层 `live_gate: bool` 独立类型；`live_orders_blocked`
+     以 wire 为准，缺失 fail-closed true）；
+  2. `TwClient::list_subaccounts()`、`subaccount_readiness(id)`（只读 GET、不受 live write gate 限制、非法 id 零 HTTP）；
+     不新增 `route_key`/`subaccount_id` 请求字段（请求体逐字节不变，新增回归护栏）；
+  3. `tests/tw_readiness.rs`（closed/not_approved/open/unknown/缺字段/非 200/sim false/顶层缺 ready_for_real_orders/
+     ready_for_real_orders=true 告警/config_mode_600=false + 请求体逐字节回归）+ `docs/tw-client-api.md`；
+     不改版本/CHANGELOG/Cargo/他仓/写入口；不网络/不真钱/不部署/不 push。
+- 交付物/验收：见 `TODO-M17.md` §1 与验收标准。
+- 证据要求：`evidence_run(M17)` 记录 `TODO-M17.md` §4 命令；用例名 + 真实 rc + 关键 diff 留 item 110 并发 risk-main。
+- 风险 / 回滚：全部 additive 只读；未知 live_gate fail-closed 不误解为 open；回滚 = revert M17 提交。
