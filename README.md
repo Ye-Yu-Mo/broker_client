@@ -47,8 +47,8 @@ A 股客户端额外支持：
 启用 `client-ft` 后，使用 `ClientConfig::ft_default().token(token)` 配置 Bearer token。
 客户端默认只读（`allow_writes=false`），允许模拟校验，拒绝实际提交与撤单。
 依赖的 `stock_broker_ft_server` M8/M13 HTTP 服务端已登记部署于 leaf `127.0.0.1:8789`（`ft-broker-http.service`，
-dry-run；infra inventory 2026-12-29 只读 active；仅 loopback）；`broker_client` 0.5.0 发布已获用户批准（item 121），
-tag/push/`cargo publish` 由用户本人执行（尚未执行），内容含 M5–M14；本地用 wiremock 与 R12 本地 loopback 示例联调
+dry-run；infra inventory 2026-12-29 只读 active；仅 loopback）；`broker_client` 0.5.0 已于 2026-12-31 发布
+（crates.io 0.5.0 / tag `v0.5.0` → `38ee702`；内容含 M5–M14）；本地用 wiremock 与 R12 本地 loopback 示例联调
 （需先起对端 `r12_loopback_server`，见 [docs/r12-loopback.md](docs/r12-loopback.md)）：
 
 ```bash
@@ -229,7 +229,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 - `dry_run=true` 只填表单不点确认，与 `mock` 同时为 `true` 会被客户端提前拒绝（`Error::InvalidRequest`）。
 - 模拟账户未初始化时 `mock` 下单返回 `400`，映射为 `Error::Api`（`message` 为服务端原文）。
 
-### 仅 mock 写门、幂等查询与只读账户视图（M8，未发布）
+### 仅 mock 写门、幂等查询与只读账户视图（M8，随 0.5.0 发布）
 
 `AClient::with_mock_only(true)` 让客户端只允许模拟盘写：非 mock 下单与所有撤单/改单直接在本地
 返回 `Error::InvalidRequest`（零 HTTP）。`submit_mock_order(account, &request)` 负责参数校验并强制
@@ -264,9 +264,9 @@ async fn demo() -> Result<(), broker_client::Error> {
 }
 ```
 
-`broker_client` 0.5.0 发布已获用户批准（item 121），tag/push/`cargo publish` 由用户本人执行（尚未执行）；内容含
+`broker_client` 0.5.0 已于 2026-12-31 发布（crates.io 0.5.0 / tag `v0.5.0` → `38ee702`）；内容含
 M5–M14（`client-ft` / `FtClient`、routed 提交、broker-a 模拟盘与只读账户视图、A 股 typed 状态映射、live 写门禁、
-DCA 驻留 mock、A 股 live typed 后续）。详见 [docs/release-0.5.0.md](docs/release-0.5.0.md) 与
+DCA 驻留 mock、A 股 live typed 后续）。详见 [docs/release-0.5.0.md](docs/release-0.5.0.md)（含「发布结果（2026-12-31）」）与
 [docs/a-client-api.md](docs/a-client-api.md) 的「broker-a 模拟盘执行」「只读账户视图」章节。
 
 ## WebSocket 事件

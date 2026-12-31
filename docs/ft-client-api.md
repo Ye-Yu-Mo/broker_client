@@ -1,7 +1,7 @@
 # FtClient 非凸仿真盘 API
 
 M5 实现了 [v1 契约](ft-client-contract.md) 的客户端（`client-ft`）。
-`stock_broker_ft_server` M8/M13 HTTP 服务端已登记部署于 leaf `127.0.0.1:8789`（`ft-broker-http.service`，dry-run；`infra/inventory/services.yaml` 2026-12-29 只读 active；本仓不负责部署）；客户端 0.5.0 发布已获用户批准（item 121），tag/push/`cargo publish` 由用户本人执行（尚未打 tag 或发布）。
+`stock_broker_ft_server` M8/M13 HTTP 服务端已登记部署于 leaf `127.0.0.1:8789`（`ft-broker-http.service`，dry-run；`infra/inventory/services.yaml` 2026-12-29 只读 active；本仓不负责部署）；客户端 0.5.0 已于 2026-12-31 发布（crates.io 0.5.0，tag `v0.5.0` → `38ee702`）。
 M6/R12 提供了两端本地 loopback 联调示例（见下文「R12 本地 loopback 联调」）。
 此功能默认关闭。可用 `cargo test --locked --no-default-features --features client-ft` 在本地验证。
 
@@ -66,7 +66,7 @@ R12_FT_BASE_URL=http://127.0.0.1:<port> R12_FT_TOKEN=synthetic-r12-token-001 \
 `with_allow_writes(true)` 后 `dry_run=false` 提交与 `cancel_order` 的 403 `write_not_approved` 映射。
 
 > 注：`stock_broker_ft_server` M8/M13 服务端已登记部署于 leaf `127.0.0.1:8789`（dry-run；infra inventory 2026-12-29 只读 active）；
-> `broker_client` 0.5.0 发布已获用户批准（item 121），tag/push/`cargo publish` 由用户本人执行（尚未执行）；
+> `broker_client` 0.5.0 已于 2026-12-31 发布（crates.io 0.5.0，tag `v0.5.0` → `38ee702`）；
 > 本示例只用于本地 loopback 联调。
 
 ## 方法与路由

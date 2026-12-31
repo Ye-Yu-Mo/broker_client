@@ -1,7 +1,7 @@
 # broker_client 0.5.0 发布 Runbook / Checklist
 
 > 生成：2026-12-22（plan@broker_client，22:43–22:55 CST 实测）　更新：2026-12-31（M18 docs-only 收口；plan@broker_client）
-> 状态：**发布材料已收口（M10–M14 已合入 canonical；M18 补 CHANGELOG/范围表/命令清单）；用户 item 121 已批准 0.5.0 发布；未 tag / 未 push / 未 publish**
+> 状态：**0.5.0 已于 2026-12-31 发布（crates.io 0.5.0 / tag `v0.5.0` → `38ee702`；发布结果见 §5「发布结果（2026-12-31）」）；发布材料已收口（M10–M14 已合入 canonical；M18 补 CHANGELOG/范围表/命令清单）；用户 item 121 已批准 0.5.0 发布**
 > 事实基准：本次实测 @ canonical `release/v0.4.1` HEAD `ebdaae6b` + M18 docs 工作树（M1–M14 已交付；工作树有 M18 docs 改动）
 > 边界：`git tag` / `git push` / `cargo publish` / `cargo yank` **只能由用户本人执行**；agent 不执行，`main` 也不代执行。
 > commit 必须先 `commit_request` → 用户/main 批准 → 才能 `commit`。本仓库 `PLAN.md`/`TODO-*.md` 状态由 milestone 工具维护。
@@ -168,6 +168,17 @@ git rev-parse 'v0.5.0^{}'
 - 在本文档追加「发布结果」小节（发布日期/时间、tag SHA、crates.io checksum），并把 `README.md`、`docs/ft-client-api.md`、
   `docs/a-client-api.md` 的「尚未打 tag 或发布」改为「0.5.0 已发布」；下游 pin 按 §7 在各消费仓独立里程碑处理。
 - **失败/回滚处置**：回填不改已发布包内容；文档错误用后续 docs commit 修正或 revert；不重发同一版本。
+
+### 发布结果（2026-12-31）
+
+- **发布日期/时间**：2026-12-31；crates.io `broker_client` `0.5.0` `created_at = 2026-12-31T09:07:35.577735Z`
+  （文档记 `2026-12-31T09:07:35Z`）；`yanked = false`。
+- **crates.io checksum**：`b068197d9c035f0560bad569c40e97db574a2f045cf9b10db57b994937b28042`。
+- **tag SHA**：`v0.5.0` annotated tag `a550b949cda8d9d861c32157e4595161b34c3682` →
+  `v0.5.0^{}` = `38ee702db4533f55aefcdfeeedc3b792521eedf4`（= 被合并的 canonical HEAD，M17 merge `38ee702`）。
+- **复核来源**：proxy 17:50 CST 复核；本仓 2026-12-31 只读复核一致（crates.io API
+  `/api/v1/crates/broker_client/0.5.0`、`git ls-remote --tags`）。
+- 本节不改已发布包内容；不回改 §5 第 1–7 步历史 checklist。
 
 ## 6. 回滚 / yank
 
