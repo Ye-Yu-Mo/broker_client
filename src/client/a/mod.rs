@@ -43,6 +43,39 @@ fn validate_resting_order_id(id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Validates the non-numeric identifiers of an [`OrderRequest`].
+///
+/// Shared by live/mock/dry-run submission and the mock-specific helpers so
+/// every path rejects invalid order fields before any HTTP request is sent.
+fn validate_order_identifiers(request: &OrderRequest) -> Result<()> {
+    if request.client_order_id.trim().is_empty() {
+        return Err(crate::Error::InvalidRequest(
+            "client_order_id must not be empty".to_owned(),
+        ));
+    }
+    if request.symbol.trim().is_empty() {
+        return Err(crate::Error::InvalidRequest(
+            "symbol must not be empty".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Validates the numeric fields of an [`OrderRequest`] (`price`, `quantity`).
+fn validate_order_price_quantity(request: &OrderRequest) -> Result<()> {
+    if !request.price.is_finite() || request.price <= 0.0 {
+        return Err(crate::Error::InvalidRequest(
+            "price must be a finite positive number".to_owned(),
+        ));
+    }
+    if request.quantity <= 0 {
+        return Err(crate::Error::InvalidRequest(
+            "quantity must be positive".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_reconcile_day(day: &str) -> Result<()> {
     let invalid = || {
         Error::InvalidRequest(format!(
@@ -365,6 +398,11 @@ impl AClient {
     /// non-mock request is rejected with [`crate::Error::InvalidRequest`]
     /// before any HTTP request is sent. Live writes (`!mock && !dry_run`) also
     /// require the live write gate to be open (see [`Self::with_live_writes`]).
+    ///
+    /// Regardless of mode, `client_order_id` and `symbol` must be non-blank,
+    /// `price` must be finite and positive, and `quantity` must be positive;
+    /// invalid fields are rejected with [`crate::Error::InvalidRequest`] before
+    /// any HTTP request is sent.
     pub async fn submit_order(&self, request: &OrderRequest) -> Result<Order> {
         if request.mock && request.dry_run {
             return Err(crate::Error::InvalidRequest(
@@ -381,6 +419,8 @@ impl AClient {
                 "submit_order",
             )));
         }
+        validate_order_identifiers(request)?;
+        validate_order_price_quantity(request)?;
         self.a_post("/v1/orders", request).await
     }
 
@@ -534,31 +574,13 @@ impl AClient {
             Some(raw) => validate_mock_account_label(raw)?,
             None => None,
         };
-        if request.client_order_id.trim().is_empty() {
-            return Err(crate::Error::InvalidRequest(
-                "client_order_id must not be empty".to_owned(),
-            ));
-        }
-        if request.symbol.trim().is_empty() {
-            return Err(crate::Error::InvalidRequest(
-                "symbol must not be empty".to_owned(),
-            ));
-        }
+        validate_order_identifiers(request)?;
         if request.dry_run {
             return Err(crate::Error::InvalidRequest(
                 "submit_mock_order does not allow dry_run=true".to_owned(),
             ));
         }
-        if !request.price.is_finite() || request.price <= 0.0 {
-            return Err(crate::Error::InvalidRequest(
-                "price must be a finite positive number".to_owned(),
-            ));
-        }
-        if request.quantity <= 0 {
-            return Err(crate::Error::InvalidRequest(
-                "quantity must be positive".to_owned(),
-            ));
-        }
+        validate_order_price_quantity(request)?;
 
         let mut request = request.clone();
         request.mock = true;

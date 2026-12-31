@@ -2,7 +2,7 @@
 
 use std::pin::Pin;
 use std::task::{Context, Poll};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, Stream, StreamExt};
 use serde_json::Value;
@@ -19,10 +19,17 @@ use crate::error::{Error, Result};
 
 type InnerStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
+/// Maximum time without receiving any WebSocket frame before the connection is
+/// considered dead. The TW server sends a heartbeat every 30s, so 90s covers
+/// three missed heartbeats.
+const WS_READ_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+
 /// A single connected WebSocket stream.
 #[derive(Debug)]
 pub struct TwWebSocket {
     inner: InnerStream,
+    last_frame_at: Instant,
+    frames_received: u64,
 }
 
 impl TwWebSocket {
@@ -33,6 +40,16 @@ impl TwWebSocket {
             .await
             .map_err(|e| Error::WebSocket(e.to_string()))
     }
+
+    /// When the most recent WebSocket frame (of any kind) was received.
+    pub(crate) fn last_frame_at(&self) -> Instant {
+        self.last_frame_at
+    }
+
+    /// Number of WebSocket frames received on this connection so far.
+    pub(crate) fn frames_received(&self) -> u64 {
+        self.frames_received
+    }
 }
 
 impl Stream for TwWebSocket {
@@ -42,11 +59,21 @@ impl Stream for TwWebSocket {
         loop {
             match self.inner.poll_next_unpin(cx) {
                 Poll::Ready(Some(Ok(Message::Text(text)))) => {
+                    self.last_frame_at = Instant::now();
+                    self.frames_received += 1;
                     return Poll::Ready(Some(parse_event(&text)));
                 }
-                Poll::Ready(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => continue,
+                Poll::Ready(Some(Ok(Message::Ping(_) | Message::Pong(_)))) => {
+                    self.last_frame_at = Instant::now();
+                    self.frames_received += 1;
+                    continue;
+                }
                 Poll::Ready(Some(Ok(Message::Close(_)))) => return Poll::Ready(None),
-                Poll::Ready(Some(Ok(_))) => continue,
+                Poll::Ready(Some(Ok(_))) => {
+                    self.last_frame_at = Instant::now();
+                    self.frames_received += 1;
+                    continue;
+                }
                 Poll::Ready(Some(Err(_))) => return Poll::Ready(None),
                 Poll::Ready(None) => return Poll::Ready(None),
                 Poll::Pending => return Poll::Pending,
@@ -86,16 +113,22 @@ pub(crate) async fn connect(client: &TwClient) -> Result<TwWebSocket> {
 
     if let Some(token) = client.config().token.as_deref() {
         if !token.is_empty() {
-            let value = HeaderValue::from_str(&format!("Bearer {token}"))
+            let method = client.config().auth_method;
+            let value = HeaderValue::from_str(&method.header_value(token))
                 .map_err(|e| Error::WebSocket(e.to_string()))?;
-            request.headers_mut().insert("Authorization", value);
+            request.headers_mut().insert(method.header_name(), value);
         }
     }
 
-    let (inner, _) = connect_async(request)
+    let (inner, _) = tokio::time::timeout(client.config().timeout, connect_async(request))
         .await
+        .map_err(|_| Error::Timeout)?
         .map_err(|e: tokio_tungstenite::tungstenite::Error| Error::WebSocket(e.to_string()))?;
-    Ok(TwWebSocket { inner })
+    Ok(TwWebSocket {
+        inner,
+        last_frame_at: Instant::now(),
+        frames_received: 0,
+    })
 }
 
 /// An auto-reconnecting WebSocket event stream.
@@ -124,6 +157,21 @@ pub(crate) fn event_stream(client: TwClient) -> Result<TwEventStream> {
 }
 
 async fn run_event_loop(client: TwClient, tx: mpsc::Sender<TwEvent>) {
+    run_event_loop_with_timings(client, tx, WS_READ_IDLE_TIMEOUT).await;
+}
+
+/// Runs the auto-reconnecting event loop with an injectable read-idle timeout.
+///
+/// The TW server pushes a heartbeat every 30s, so any received frame
+/// (welcome, heartbeat, business events) resets the idle timer. When no frame
+/// has been received for `read_idle_timeout`, an
+/// `Unknown { type_name: "_idle_timeout" }` event is emitted and the outer
+/// loop reconnects.
+pub(crate) async fn run_event_loop_with_timings(
+    client: TwClient,
+    tx: mpsc::Sender<TwEvent>,
+    read_idle_timeout: Duration,
+) {
     let max_attempts = client.config().ws_max_reconnect_attempts;
     let base_backoff_ms = client.config().ws_base_backoff_ms;
     let mut attempt = 0u32;
@@ -150,13 +198,52 @@ async fn run_event_loop(client: TwClient, tx: mpsc::Sender<TwEvent>) {
                     }
                 }
 
-                while let Some(event) = ws.next().await {
-                    // Only a successfully received first event proves the
-                    // connection is usable; reset the retry counter then.
-                    attempt = 0;
+                let idle_sleep = tokio::time::sleep(read_idle_timeout);
+                tokio::pin!(idle_sleep);
+                let mut observed_frames = ws.frames_received();
 
-                    if tx.send(event).await.is_err() {
-                        return;
+                loop {
+                    tokio::select! {
+                        event = ws.next() => {
+                            match event {
+                                Some(event) => {
+                                    attempt = 0;
+                                    observed_frames = ws.frames_received();
+                                    let deadline = tokio::time::Instant::from_std(
+                                        ws.last_frame_at() + read_idle_timeout,
+                                    );
+                                    idle_sleep.as_mut().reset(deadline);
+                                    if tx.send(event).await.is_err() {
+                                        return;
+                                    }
+                                }
+                                None => break,
+                            }
+                        }
+                        _ = &mut idle_sleep => {
+                            let now = tokio::time::Instant::now();
+                            let next = tokio::time::Instant::from_std(
+                                ws.last_frame_at() + read_idle_timeout,
+                            );
+                            if next > now {
+                                idle_sleep.as_mut().reset(next);
+                                if ws.frames_received() > observed_frames {
+                                    observed_frames = ws.frames_received();
+                                    attempt = 0;
+                                }
+                            } else {
+                                let _ = tx
+                                    .send(TwEvent::Unknown {
+                                        type_name: "_idle_timeout".to_owned(),
+                                        data: Value::String(format!(
+                                            "no WebSocket frame received for {} ms",
+                                            read_idle_timeout.as_millis()
+                                        )),
+                                    })
+                                    .await;
+                                break;
+                            }
+                        }
                     }
                 }
             }
@@ -418,3 +505,7 @@ mod tests {
         server.await.unwrap();
     }
 }
+
+#[cfg(test)]
+#[path = "ws_test.rs"]
+mod ws_test;

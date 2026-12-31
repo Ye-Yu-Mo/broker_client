@@ -25,7 +25,27 @@ pub struct Cached<T> {
     /// `None` means the response did not carry the marker (bare responses).
     pub stale: Option<bool>,
     /// When the cache snapshot was taken, if the server sent it.
+    ///
+    /// The A server sends an epoch-millisecond JSON number; the client
+    /// normalizes it to its decimal string form. String values (legacy
+    /// decimal/ISO-8601 formats) are preserved verbatim; any other shape
+    /// (null, float, bool, object, array) becomes `None`.
     pub cached_at: Option<String>,
+}
+
+/// Normalizes a `cached_at` JSON value to the string contract.
+///
+/// Numbers are converted to their decimal string representation (integers
+/// only); strings are preserved verbatim; everything else becomes `None`.
+fn parse_cached_at(value: Option<&Value>) -> Option<String> {
+    match value? {
+        Value::String(text) => Some(text.clone()),
+        Value::Number(number) => number
+            .as_u64()
+            .map(|v| v.to_string())
+            .or_else(|| number.as_i64().map(|v| v.to_string())),
+        _ => None,
+    }
 }
 
 impl<T> Cached<T> {
@@ -54,10 +74,7 @@ where
             .and_then(Value::as_bool)
             .unwrap_or(false);
         let stale = value.get("stale").and_then(Value::as_bool);
-        let cached_at = value
-            .get("cached_at")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
+        let cached_at = parse_cached_at(value.get("cached_at"));
 
         // Support both a bare response (`{ ...fields... }`) and a wrapped
         // response (`{ "data": {...}, "from_cache": true }` or
@@ -1735,15 +1752,33 @@ impl ReplaceRequest {
         self.new_price.is_some() || self.new_quantity.is_some()
     }
 
-    /// Validates that at least one of `new_price` / `new_quantity` is set.
+    /// Validates the replace request before it is sent.
+    ///
+    /// At least one of `new_price` / `new_quantity` must be set. When present,
+    /// `new_price` must be finite and positive and `new_quantity` must be
+    /// positive; invalid values are rejected with [`crate::Error::InvalidRequest`]
+    /// before any HTTP request is made.
     pub fn validate(&self) -> crate::Result<()> {
-        if self.is_valid() {
-            Ok(())
-        } else {
-            Err(crate::Error::InvalidRequest(
+        if !self.is_valid() {
+            return Err(crate::Error::InvalidRequest(
                 "replace request must set new_price and/or new_quantity".to_owned(),
-            ))
+            ));
         }
+        if let Some(new_price) = self.new_price {
+            if !new_price.is_finite() || new_price <= 0.0 {
+                return Err(crate::Error::InvalidRequest(
+                    "new_price must be a finite positive number".to_owned(),
+                ));
+            }
+        }
+        if let Some(new_quantity) = self.new_quantity {
+            if new_quantity <= 0 {
+                return Err(crate::Error::InvalidRequest(
+                    "new_quantity must be positive".to_owned(),
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -2013,6 +2048,11 @@ pub enum AEvent {
         /// `true` when the query was served from cache.
         from_cache: bool,
         /// Cache snapshot time, if present.
+        ///
+        /// The A server sends an epoch-millisecond JSON number; the client
+        /// normalizes it to its decimal string form. String values are
+        /// preserved verbatim; any other shape becomes `None`. The raw event
+        /// payload in `data` keeps the original wire value.
         cached_at: Option<String>,
         /// Server timestamp in milliseconds.
         timestamp_ms: Option<i64>,
@@ -2114,10 +2154,7 @@ impl<'de> Deserialize<'de> for AEvent {
                     .get("from_cache")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
-                cached_at: data
-                    .get("cached_at")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
+                cached_at: parse_cached_at(data.get("cached_at")),
                 data,
                 timestamp_ms: timestamp,
             },
