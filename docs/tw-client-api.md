@@ -484,6 +484,113 @@ Mock 撤单/改单不会发送 Spark API：已成交订单返回 `409 MOCK_ORDER
   503 `CIRCUIT_OPEN` → `ServerError`。
 - 真实账户启用/参数切换须用户最终批准；本客户端仅提供接口与测试，不部署/不连真实券商/不真钱。
 
+### 6.7 子账户与 live gate / readiness（只读，M17）
+
+> 对齐 `stock_broker_tw_server` M8（`docs/api.md` §12.2；`GET /api/v1/subaccounts`、
+> `GET /api/v1/subaccounts/{id}/readiness`）。全部为 additive 只读面：**不**受
+> `TwClient` live write gate（`with_live_writes`）或 `mock_only` 限制，默认客户端即可调用，
+> 只发 GET，不发任何写请求。
+
+#### 只读端点与客户端对应
+
+| 方法 | 端点 | 返回类型 |
+|---|---|---|
+| `TwClient::list_subaccounts()` | `GET /api/v1/subaccounts`（无 query） | `TwSubaccountList` |
+| `TwClient::subaccount_readiness(subaccount_id)` | `GET /api/v1/subaccounts/{id}/readiness`（无 query） | `TwSubaccountReadiness` |
+
+- 失败响应：未知 id → 404 `SUBACCOUNT_NOT_FOUND`，映射为 `Error::Api` 并保留 `code` + `status`；
+  401 无 token、非 200、信封 `code != 0` 按既有 `TwClient` 错误映射（`Error::Api` / `Error::Http`）；
+  200 非 JSON → `Error::Decode`。
+- `subaccount_readiness(id)` 本地校验 id：trim 后非空、非 `.`/`..`、不含 `/`、仅 ASCII
+  `[A-Za-z0-9_-]`；非法 id 直接返回 `Error::InvalidRequest` 且**零 HTTP**。合法 id 经
+  `encode_order_path_segment` 编码（`-`/`_` 保留字面）。
+- 关键结构缺失（`subaccount_id`、`readiness` 块缺失或为 `null`、信封 `data` 缺失/null）→
+  `Error::Decode`（fail-closed）。
+
+#### 字段对齐表（tw_server M8 §12.2）
+
+`GET /api/v1/subaccounts` → `data: { subaccounts: [...] }`，列表项 `TwSubaccount`：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` / `group_id` / `role` / `kind` / `market` | `String` | `role`: `sim`/`live`；`kind`: `paper`/`live` |
+| `symbols` / `route_keys` | `Vec<String>` | 分派到该子账户的标的与路由键 |
+| `physical_account_masked` | `String` | 仅掩码（如 `S****5091`），不含完整账号 |
+| `physical_env` / `ledger` | `String` | 物理环境与账本名 |
+| `live_gate` | **`bool`** | 列表项顶层布尔值，与三态枚举**独立类型**，不混用 |
+| `live_orders_blocked` | `Option<bool>` | 以 wire 为准；缺失 → `is_live_orders_blocked()` 返回 `true`（fail-closed） |
+| `enabled` | `bool` | 是否启用 |
+| `allocation_twd` | `f64` | TWD 额度 |
+| `readiness` | `TwReadiness` | 嵌套 readiness 对象（见下） |
+| 其它 | `extra: Value` | 未知键原样保留 |
+
+`GET /api/v1/subaccounts/{id}/readiness` → `data: TwSubaccountReadiness`：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `subaccount_id` | `String` | 必填，缺失 → `Error::Decode` |
+| `readiness` | `TwReadiness` | 必填，缺失/null → `Error::Decode` |
+| `live_gate` | `TwLiveGateState` | 顶层，与 `readiness.live_gate` 同值；解析规则同下（缺失/未知 → `Blocked`） |
+| `live_orders_blocked` | `Option<bool>` | 以 wire 为准；缺失 → `live_orders_blocked_or_blocked()` 为 `true` |
+| 其它（含顶层 `ready_for_real_orders`） | `extra: Value` | 未知键原样保留；**顶层 `ready_for_real_orders` 不被读取** |
+
+`TwReadiness`：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `configured` / `mapping_unique` / `physical_env_matches_service` | `Option<bool>` | 原样透传 |
+| `config_mode_600` | `Option<bool>` | `config_mode_600_ok()` 仅 `Some(true)` 为真；`false`/缺失 → 未就绪（且为告警信号） |
+| `live_gate` | `TwLiveGateState` | 三态枚举 + `Blocked` fail-closed（见下） |
+| `ready_for_real_orders` | `Option<bool>` | **只从 readiness 读**；当前预期恒 `false`；缺失/`false` → 未就绪 |
+| `reasons` | `Vec<String>` | 原样保留（含未知 reason） |
+| 其它 | `extra: Value` | 未知键原样保留 |
+
+#### `live_gate` 三态 + sim bool / `Blocked` fail-closed
+
+| 子账户 | wire `live_gate` | `TwLiveGateState` | `as_str()` | `is_open()` | 典型 reasons |
+|---|---|---|---|---|---|
+| live | `"closed"` | `Closed` | `closed` | `false` | 含 `LIVE_GATE_CLOSED` |
+| live | `"not_approved"` | `NotApproved` | `not_approved` | `false` | 含 `LIVE_GATE_NOT_APPROVED` |
+| live | `"open"` | `Open` | `open` | `true` | — |
+| sim | `false`（JSON bool） | `Blocked` | `blocked` | `false` | — |
+| 任意 | 未知字符串 / 其它类型（`true`、数字、`null`、数组、对象）/ 字段缺失 | `Blocked` | `blocked` | `false` | — |
+
+- `TwLiveGateState::parse(&Value)`：仅精确匹配 `"closed"`/`"not_approved"`/`"open"`（大小写敏感）；
+  其余一律 `Blocked`。**sim 的 JSON bool `false` 不当作枚举值**，按不可用/fail-closed 处理。
+- 未知/缺失/类型不符**绝不**解析为 `Open` 或 ready。
+
+#### `reasons` 枚举与未知保留
+
+`TwReadinessReason::parse(&str) -> Option<Self>` 识别四值（`as_str()` 返回同串）：
+
+| 枚举 | wire 字符串 |
+|---|---|
+| `ConfigModeNot600` | `CONFIG_MODE_NOT_600` |
+| `LiveGateClosed` | `LIVE_GATE_CLOSED` |
+| `LiveGateNotApproved` | `LIVE_GATE_NOT_APPROVED` |
+| `PhysicalEnvMismatchService` | `PHYSICAL_ENV_MISMATCH_SERVICE` |
+
+未知 reason（如 `FUTURE_REASON`）原样保留在 `readiness.reasons`，`parse` 返回 `None`，不导致解码失败。
+`reasons` 的有无不改变 typed 判定（判定只看 `config_mode_600` 与 `ready_for_real_orders`）。
+
+#### `ready_for_real_orders` / 告警信号 / `config_mode_600`
+
+- `ready_for_real_orders` 只在 `readiness` 内读取（列表项/详情顶层的同名字段只进 `extra`，永不读取）。
+- `TwReadiness::ready_for_real_orders()`：仅 `ready_for_real_orders == Some(true)` **且**
+  `config_mode_600 == Some(true)` 时为 `true`；缺失/`false`/config 非 600 → `false`。
+- `TwReadiness::ready_for_real_orders_anomaly()`（及 `TwSubaccountReadiness` 委托方法）：raw
+  `Some(true)` 即 `true` —— 当前预期恒 `false`，出现 `true` 是**异常告警信号**，告警动作由调用方执行。
+- `TwReadiness::config_mode_600_ok()`：仅 `Some(true)` 为 `true`；`false`/缺失 → 未就绪（告警信号）。
+- `live_orders_blocked`：**以 wire 为准，不做二次推导**（live 规则为 `not(live_gate && approval_id 非空)`，
+  sim 为 `false`）；字段缺失 → fail-closed 视为 blocked（`true`）。
+
+#### 本 M 不加 `route_key` / `subaccount_id` 请求字段
+
+`POST /api/v1/orders/stock` 的 `route_key` / `subaccount_id` 仍不在本客户端请求体中：
+`OrderRequest` / `TwOrderBody` 逐字节不变（无这两个键），回归测试
+`submit_stock_order_request_body_is_byte_identical_without_route_key_or_subaccount_id` 护栏。
+如后续 live 需要，另开 additive `Option` + `skip_serializing_if` 里程碑并加逐字节回归。
+
 ## 7. 风控与运维控制
 
 ### 7.1 手动 Panic

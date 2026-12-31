@@ -1258,6 +1258,273 @@ impl From<TwEvent> for crate::types::BrokerEvent {
     }
 }
 
+/// Three-state live gate plus a fail-closed [`TwLiveGateState::Blocked`].
+///
+/// Wire values from `GET /api/v1/subaccounts/{id}/readiness`:
+/// - live subaccounts: `"closed"` / `"not_approved"` / `"open"`;
+/// - sim subaccounts: JSON `false` (a boolean, never an enum string);
+/// - any unknown string, other type or missing field fails closed to
+///   `Blocked` and is never treated as open or ready.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TwLiveGateState {
+    /// Configured `live_gate=false`.
+    Closed,
+    /// Configured `live_gate=true` but the approval id is empty.
+    NotApproved,
+    /// `live_gate=true` and a non-empty approval id.
+    Open,
+    /// Fail-closed: sim accounts (`false`), unknown values or missing field.
+    #[default]
+    Blocked,
+}
+
+impl TwLiveGateState {
+    /// Parses a raw JSON value; anything other than the three wire strings
+    /// fails closed to `Blocked` (sim `false` is not an enum value).
+    pub fn parse(value: &Value) -> Self {
+        match value.as_str() {
+            Some("closed") => Self::Closed,
+            Some("not_approved") => Self::NotApproved,
+            Some("open") => Self::Open,
+            _ => Self::Blocked,
+        }
+    }
+
+    /// Returns the lowercase wire spelling.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Closed => "closed",
+            Self::NotApproved => "not_approved",
+            Self::Open => "open",
+            Self::Blocked => "blocked",
+        }
+    }
+
+    /// Returns `true` only for [`TwLiveGateState::Open`].
+    pub fn is_open(&self) -> bool {
+        matches!(self, Self::Open)
+    }
+}
+
+fn deserialize_live_gate_state<'de, D>(
+    deserializer: D,
+) -> std::result::Result<TwLiveGateState, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(TwLiveGateState::parse(&Value::deserialize(deserializer)?))
+}
+
+/// Known readiness reasons reported by tw_server.
+///
+/// Unknown reasons stay untouched in [`TwReadiness::reasons`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum TwReadinessReason {
+    /// `CONFIG_MODE_NOT_600`
+    #[serde(rename = "CONFIG_MODE_NOT_600")]
+    ConfigModeNot600,
+    /// `LIVE_GATE_CLOSED`
+    #[serde(rename = "LIVE_GATE_CLOSED")]
+    LiveGateClosed,
+    /// `LIVE_GATE_NOT_APPROVED`
+    #[serde(rename = "LIVE_GATE_NOT_APPROVED")]
+    LiveGateNotApproved,
+    /// `PHYSICAL_ENV_MISMATCH_SERVICE`
+    #[serde(rename = "PHYSICAL_ENV_MISMATCH_SERVICE")]
+    PhysicalEnvMismatchService,
+}
+
+impl TwReadinessReason {
+    /// Parses a known reason; unknown values return `None`.
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "CONFIG_MODE_NOT_600" => Some(Self::ConfigModeNot600),
+            "LIVE_GATE_CLOSED" => Some(Self::LiveGateClosed),
+            "LIVE_GATE_NOT_APPROVED" => Some(Self::LiveGateNotApproved),
+            "PHYSICAL_ENV_MISMATCH_SERVICE" => Some(Self::PhysicalEnvMismatchService),
+            _ => None,
+        }
+    }
+
+    /// Returns the exact wire spelling.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::ConfigModeNot600 => "CONFIG_MODE_NOT_600",
+            Self::LiveGateClosed => "LIVE_GATE_CLOSED",
+            Self::LiveGateNotApproved => "LIVE_GATE_NOT_APPROVED",
+            Self::PhysicalEnvMismatchService => "PHYSICAL_ENV_MISMATCH_SERVICE",
+        }
+    }
+}
+
+/// Nested `readiness` object of a TW subaccount.
+///
+/// `ready_for_real_orders` is read only from this object (never from a
+/// top-level field); missing `config_mode_600` or `ready_for_real_orders`
+/// means not ready.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TwReadiness {
+    /// Subaccount configuration is complete.
+    #[serde(default)]
+    pub configured: Option<bool>,
+    /// Symbol mapping is unique.
+    #[serde(default)]
+    pub mapping_unique: Option<bool>,
+    /// Server is configured for the required config mode 600.
+    #[serde(default)]
+    pub config_mode_600: Option<bool>,
+    /// Physical environment matches the service environment.
+    #[serde(default)]
+    pub physical_env_matches_service: Option<bool>,
+    /// Three-state live gate; unknown/missing/sim bool fails closed.
+    #[serde(default, deserialize_with = "deserialize_live_gate_state")]
+    pub live_gate: TwLiveGateState,
+    /// Raw `ready_for_real_orders` flag (expected `false` today; `true` is an
+    /// anomaly signal for the caller).
+    #[serde(default)]
+    pub ready_for_real_orders: Option<bool>,
+    /// Raw reason strings, including unknown future values.
+    #[serde(default)]
+    pub reasons: Vec<String>,
+    /// Unknown fields preserved verbatim.
+    #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
+    pub extra: Value,
+}
+
+impl TwReadiness {
+    /// Returns `true` only when `config_mode_600` is explicitly `true`.
+    pub fn config_mode_600_ok(&self) -> bool {
+        self.config_mode_600 == Some(true)
+    }
+
+    /// Returns `true` only when raw `ready_for_real_orders` is `true` **and**
+    /// `config_mode_600` is `true`.
+    pub fn ready_for_real_orders(&self) -> bool {
+        self.ready_for_real_orders == Some(true) && self.config_mode_600_ok()
+    }
+
+    /// Returns `true` when raw `ready_for_real_orders` is `true` (anomaly
+    /// signal; acting on it is up to the caller).
+    pub fn ready_for_real_orders_anomaly(&self) -> bool {
+        self.ready_for_real_orders == Some(true)
+    }
+
+    /// Returns the parsed three-state live gate.
+    pub fn live_gate_state(&self) -> &TwLiveGateState {
+        &self.live_gate
+    }
+}
+
+/// Payload of `GET /api/v1/subaccounts/{id}/readiness`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TwSubaccountReadiness {
+    /// Subaccount id echoed by the server.
+    pub subaccount_id: String,
+    /// Nested readiness block (required).
+    pub readiness: TwReadiness,
+    /// Top-level live gate, same value as `readiness.live_gate`; fails closed.
+    #[serde(default, deserialize_with = "deserialize_live_gate_state")]
+    pub live_gate: TwLiveGateState,
+    /// Wire `live_orders_blocked`; missing fails closed to blocked.
+    #[serde(default)]
+    pub live_orders_blocked: Option<bool>,
+    /// Unknown fields preserved verbatim.
+    #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
+    pub extra: Value,
+}
+
+impl TwSubaccountReadiness {
+    /// Returns wire `live_orders_blocked`; missing fails closed to `true`.
+    pub fn live_orders_blocked_or_blocked(&self) -> bool {
+        self.live_orders_blocked.unwrap_or(true)
+    }
+
+    /// Delegates to [`TwReadiness::ready_for_real_orders`].
+    pub fn ready_for_real_orders(&self) -> bool {
+        self.readiness.ready_for_real_orders()
+    }
+
+    /// Delegates to [`TwReadiness::ready_for_real_orders_anomaly`].
+    pub fn ready_for_real_orders_anomaly(&self) -> bool {
+        self.readiness.ready_for_real_orders_anomaly()
+    }
+}
+
+/// Payload of `GET /api/v1/subaccounts`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TwSubaccountList {
+    /// Subaccount list items.
+    #[serde(default)]
+    pub subaccounts: Vec<TwSubaccount>,
+    /// Unknown fields preserved verbatim.
+    #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
+    pub extra: Value,
+}
+
+/// One subaccount list item returned by `GET /api/v1/subaccounts`.
+///
+/// The top-level `live_gate` here is a plain bool (distinct from the nested
+/// [`TwReadiness::live_gate`] three-state enum).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TwSubaccount {
+    /// Subaccount id.
+    #[serde(default)]
+    pub id: String,
+    /// Group id.
+    #[serde(default)]
+    pub group_id: String,
+    /// Role (`sim` / `live`).
+    #[serde(default)]
+    pub role: String,
+    /// Kind (`paper` / `live`).
+    #[serde(default)]
+    pub kind: String,
+    /// Market.
+    #[serde(default)]
+    pub market: String,
+    /// Symbols assigned to the subaccount.
+    #[serde(default)]
+    pub symbols: Vec<String>,
+    /// Route keys assigned to the subaccount.
+    #[serde(default)]
+    pub route_keys: Vec<String>,
+    /// Masked physical account (mask only).
+    #[serde(default)]
+    pub physical_account_masked: String,
+    /// Physical environment.
+    #[serde(default)]
+    pub physical_env: String,
+    /// Ledger name.
+    #[serde(default)]
+    pub ledger: String,
+    /// Top-level live gate bool (separate from the readiness enum).
+    #[serde(default)]
+    pub live_gate: bool,
+    /// Wire `live_orders_blocked`; missing fails closed to blocked.
+    #[serde(default)]
+    pub live_orders_blocked: Option<bool>,
+    /// Subaccount enabled flag.
+    #[serde(default)]
+    pub enabled: bool,
+    /// TWD allocation.
+    #[serde(default)]
+    pub allocation_twd: f64,
+    /// Nested readiness block.
+    #[serde(default)]
+    pub readiness: TwReadiness,
+    /// Unknown fields preserved verbatim.
+    #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
+    pub extra: Value,
+}
+
+impl TwSubaccount {
+    /// Returns wire `live_orders_blocked`; missing fails closed to `true`.
+    pub fn is_live_orders_blocked(&self) -> bool {
+        self.live_orders_blocked.unwrap_or(true)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
