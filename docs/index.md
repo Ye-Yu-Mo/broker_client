@@ -25,7 +25,7 @@
 | 最新已验收里程碑记录（M19 验收记录与收口） | [`TODO-M19.md`](../TODO-M19.md) §验收记录 / §收口记录 | 2026-12-31 | plan@broker_client |
 | 最新文档收口记录（M20，本轮到 docs 真源收口） | [`TODO-M20.md`](../TODO-M20.md) §验收记录 / §收口记录 | 2026-12-31 | plan@broker_client |
 | 现行 TODO（M21：第二波自查 P1 修复 BC-1/2/3/5/6/7；`todo_ready`，TDD） | [`TODO-M21.md`](../TODO-M21.md) | 2027-01-01（新建） | plan@broker_client |
-| 现行 TODO（M22：文档 `last_verified` 去 HEAD 写死，audit FAIL-1；docs-only） | [`TODO-M22.md`](../TODO-M22.md) | 2027-01-01（新建） | plan@broker_client |
+| 现行 TODO（M22：文档 `last_verified` 去 HEAD 写死，audit FAIL-1；docs-only） | [`TODO-M22.md`](../TODO-M22.md) | 2027-01-01（accepted/committed：`1e43184` + README `fef31eb`） | plan@broker_client |
 | 现行 TODO 草案（M15：`planned`，blocked-by a_server M20；未归档） | [`TODO-M15.md`](../TODO-M15.md) | 2026-12-31（索引核对；未改） | plan@broker_client |
 | A 股订单状态映射（M10 历史设计记录；`status_semantic` 已由 M14 typed 化） | [`m13-3-a-order-status-mapping.md`](m13-3-a-order-status-mapping.md) | 2026-12-31（**SUPERSEDED**；当前接口以 `a-client-api.md` 为准） | plan@broker_client |
 | 12-28 实盘准备关键路径 / ops-backlog（历史计划快照） | [`12-28-live-critical-path.md`](12-28-live-critical-path.md) | 2026-12-31（**SUPERSEDED**；当前状态见 `PLAN.md` / `release-0.5.0.md`） | plan@broker_client |

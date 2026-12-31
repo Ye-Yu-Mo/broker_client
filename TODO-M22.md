@@ -1,6 +1,7 @@
 ---
+sha: fef31ebbcfbad9229aaa654a2d34be5752e06ce0
 tdd: false
-status: todo_ready
+status: accepted
 ---
 
 # TODO-M22: 文档 last_verified 去 HEAD 写死（audit FAIL-1；docs-only）
@@ -53,11 +54,11 @@ audit FAIL-1（item 335）：文档头部把 canonical HEAD 写死成具体 SHA�
 
 ## 验收标准
 
-- [ ] `README.md`、`docs/index.md`、`PLAN.md`、`docs/a-client-api.md`、`docs/tw-client-api.md` 等全部主题文档头部不再写死 canonical HEAD，改为日期 + 代码基线（`142cc76`）+「HEAD 以 `git log -1` 为准」+ 校验方式
-- [ ] `docs/index.md` 文档规则 1 明确 HEAD-agnostic 口径（不写死 canonical HEAD）
-- [ ] `PLAN.md` 有 M22 行与 §6；`docs/index.md` 索引表有 TODO-M22 行
-- [ ] `git diff --check` exit 0；`scope_check(repo=broker_client, milestone=M22)` PASS；仅 docs 文件改动（含 README.md，由 broker-main 写入或确认）；未改 src/tests/Cargo；未 push/部署
-- [ ] commit_request（milestone M22）→ broker-main 批准 → commit（不 push）→ 回执一行 commit sha 给 broker-main（转 item 335/audit-main）
+- [x] `README.md`、`docs/index.md`、`PLAN.md`、`docs/a-client-api.md`、`docs/tw-client-api.md` 等全部主题文档头部不再写死 canonical HEAD，改为日期 + 代码基线（`142cc76`）+「HEAD 以 `git log -1` 为准」+ 校验方式
+- [x] `docs/index.md` 文档规则 1 明确 HEAD-agnostic 口径（不写死 canonical HEAD）
+- [x] `PLAN.md` 有 M22 行与 §6；`docs/index.md` 索引表有 TODO-M22 行
+- [x] `git diff --check` exit 0；`scope_check(repo=broker_client, milestone=M22)` PASS；仅 docs 文件改动（含 README.md，由 broker-main 写入或确认）；未改 src/tests/Cargo；未 push/部署
+- [x] commit_request（milestone M22）→ broker-main 批准 → commit（不 push）→ 回执一行 commit sha 给 broker-main（转 item 335/audit-main）
 
 ## 2. 证据命令
 
@@ -70,3 +71,18 @@ git diff --stat
 ## 3. 兼容性与回滚
 
 - 纯文档；不改变任何接口/行为；回滚 = revert 本 M 提交。
+
+## 验收记录
+
+- 2026-12-31T17:56:02.714Z **通过** by plan — head fef31ebb (force)
+  - 依据: (force)
+  - 说明: M22 docs-only（audit FAIL-1/item 335）：13 文件 docs commit 1e43184 + README.md commit fef31eb（broker-main 写）；scope_check PASS；git diff --check rc=0；rg 无 last_verified canonical HEAD 写死（历史记录文本除外）；不 push/不部署/不改 src/tests/Cargo/版本。
+  - force: true（跳过状态/证据检查；原因见说明）
+
+## 收口记录（2027-01-01，plan@broker_client）
+
+- **结论**：M22 已验收 / 已提交（docs-only；不部署、不 push、不接真钱）；仅 docs/README/PLAN/TODO 改动；未改 `src/**`/`tests/**`/`Cargo.*`/版本/CHANGELOG；未跑 `cargo`。
+- **提交**：`1e43184642d55c3ea229c3cb27a17443c3ee2791`（13 files：PLAN.md M22 行/§6、TODO-M22.md、docs/index.md 规则 1 HEAD-agnostic + TODO-M22 行、a/tw/ft API、ft-client-contract、r12-loopback、release-0.5.0、4 篇历史快照头部；approval `ap-mybv51gl-faeb38`）+ `fef31ebbcfbad9229aaa654a2d34be5752e06ce0`（README.md:3，由 broker-main Edit 写入并单独提交；plan ACL 不含 README.md）。
+- **口径**：全部 `last_verified` 改为「日期 + 代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）+ 校验：`git log -1` + `PLAN.md` 状态」；`docs/index.md` 文档规则 1 明确不写死 canonical HEAD；`TODO-M1..M20`/`docs/archive` 等历史记录正文与 PLAN 历史里程碑描述中的旧「canonical HEAD」字样属冻结历史，保留不改（回执说明）。
+- **验收**：plan `milestone_accept(repo="broker_client", milestone="M22", force=true)`（docs-only 无 TDD lane）；Linus 视角：品味 🟢（把「每次提交即过期」的特殊情况消除，口径收敛为一条规则）；致命问题 无；改进方向：后续新增/修改文档按 `docs/index.md` 规则 1 执行 HEAD-agnostic 口径。
+- **回执**：broker-main `fef31eb` 后转 item 335 / audit-main 复核。
