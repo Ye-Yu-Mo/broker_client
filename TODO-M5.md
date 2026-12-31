@@ -6,6 +6,8 @@ tdd: false
 
 # TODO-M5: FtClient 最小骨架（`client-ft`：非凸仿真盘 loopback HTTP 8789）
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 对应 PLAN：`PLAN.md` §5/§6 M5　状态：待实现
 > 程序阶段：P1　事实基准：2026-12-17（HEAD `52d90b5`，`v0.4.2` 已 tag）
 > 决策依据：用户硬规则 2026-12-17（所有下单必须走 `broker_client`）；Q-stock_broker_ft_server-006=A

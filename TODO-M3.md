@@ -6,6 +6,8 @@ tdd: false
 
 # TODO-M3: A 客户端全量接入补齐（health/live + M12 诊断 + 流水 + 订单失败分类）
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 对应 PLAN：`PLAN.md` §6 M3　状态：待实现
 > 程序阶段：P1　事实基准：`stock_broker_a_server/docs/api.md` + server 源码（2026-12-11 读码）
 > 审计依据：`docs/a-client-coverage-audit.md`（2026-12-11）

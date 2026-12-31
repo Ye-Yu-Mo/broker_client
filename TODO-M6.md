@@ -6,6 +6,8 @@ tdd: false
 
 # TODO-M6: R12 跨服务 loopback 联调（`FtClient` ↔ `stock_broker_ft_server` M8/M13 HTTP）
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 对应 PLAN：`PLAN.md` §5/§6 M6　状态：待实现
 > 程序阶段：P1　事实基准：2026-12-17（HEAD `2d8943e`，`broker_client 0.4.2`）
 > 决策依据：main 2026-12-17 R12 任务 `msg-20261217-848848-bdft` / `msg-20261217-208285-8c9k`；

@@ -6,6 +6,8 @@ tdd: true
 
 # TODO-M13 A 股 DCA M88 模拟驻留订单客户端
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 对应 PLAN M13。实现基线 `7258edad6c29f279e1c791c79dc29175cd478357`，crate 0.5.0。
 > 契约基线 stock_broker_a_server M17 `3029b0f645435f56a1d584d6822b0df310ecc1ce`，合入 `534871f7a7cdfc7abf9eadba4b020bd539ae2496`。
 > 本地 wiremock/fixture，验收由 plan 负责。canonical 未提交源码和 M12 E1 由原所有者保留。

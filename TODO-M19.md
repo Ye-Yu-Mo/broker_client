@@ -6,6 +6,8 @@ status: accepted
 
 # TODO-M19: 0.5.0 发布后回填（docs-only）
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交（主提交 `ec622fa`；docs-only）；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 对应 PLAN：`PLAN.md` §5/§6 M19　状态：**todo_ready（docs-only；`tdd: false`）**
 > 程序阶段：P1　事实基线：2026-12-31 canonical `38ee702d`（M16/M17 已合并；0.5.0 已发布）
 > 决策依据：Proxy 2026-12-31 17:50 CST 复核 `broker_client 0.5.0` 已发布并派发本 docs 回填

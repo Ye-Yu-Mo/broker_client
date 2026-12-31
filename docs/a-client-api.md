@@ -1,5 +1,8 @@
 # HTTP / WebSocket API
 
+> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M20 核对）
+> 文档索引见 [`docs/index.md`](index.md)。
+
 所有需要鉴权的接口通过请求头传递：
 
 ```http

@@ -1,5 +1,8 @@
 # R12 跨服务 loopback 联调（`FtClient` ↔ `stock_broker_ft_server` M8/M13 HTTP）
 
+> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M20 核对）
+> 文档索引见 [`docs/index.md`](index.md)。
+>
 > 状态：**R12 契约/运行协议（本仓）**；对端为 `stock_broker_ft_server` M14
 > `examples/r12_loopback_server.rs`。`cmd` 编号：M6（`TODO-M6.md`）。
 > 口径来源：main 2026-12-17 `msg-20261217-848848-bdft` / `msg-20261217-297794-pphm`

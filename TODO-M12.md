@@ -6,6 +6,8 @@ tdd: true
 
 # TODO-M12: 12-28 实盘准备（D206）——A/TW typed cancel/replace/部分成交 + live 写门禁默认关 + 错误分级 + 协议兼容/演练接口
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 对应 PLAN：`PLAN.md` §5/§6 M12　状态：**accepted/committed**（TODO 验收 sha `dadef091`；实现 lane 单 commit `fd24729f` → merge canonical `9f1fc7b8`；不 push/不部署）
 > 程序阶段：P1　事实基准：2026-12-28（HEAD `dadef09`；M1–M13 已交付；M13 = A 股 DCA 驻留 mock 客户端
 > `submit_resting_mock_order`/`get_resting_mock_order`/`match_resting_mock_orders`，mock-only）

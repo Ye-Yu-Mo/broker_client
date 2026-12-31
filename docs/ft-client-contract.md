@@ -1,5 +1,8 @@
-# FtClient ↔ stock_broker_ft_server 端点契约（v1，草案定稿 2026-12-17）
+# FtClient ↔ stock_broker_ft_server 端点契约（v1，2026-12-17 定稿）
 
+> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M20 核对）
+> 文档索引见 [`docs/index.md`](index.md)。
+>
 > 状态：**本仓事实源（FT HTTP JSON v1）**，与 `stock_broker_ft_server/docs/m8-draft.md`（Q-stock_broker_ft_server-006=A）
 > 对齐。`stock_broker_ft_server` 的 **M8/M13 HTTP 服务端（`127.0.0.1:8789`，仅 loopback）** 已登记部署于 leaf
 > （`ft-broker-http.service`，dry-run；`infra/inventory/services.yaml` 2026-12-29 只读 active；本仓不负责部署、不写

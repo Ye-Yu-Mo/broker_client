@@ -1,5 +1,8 @@
 # FtClient 非凸仿真盘 API
 
+> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M20 核对）
+> 文档索引见 [`docs/index.md`](index.md)。
+
 M5 实现了 [v1 契约](ft-client-contract.md) 的客户端（`client-ft`）。
 `stock_broker_ft_server` M8/M13 HTTP 服务端已登记部署于 leaf `127.0.0.1:8789`（`ft-broker-http.service`，dry-run；`infra/inventory/services.yaml` 2026-12-29 只读 active；本仓不负责部署）；客户端 0.5.0 已于 2026-12-31 发布（crates.io 0.5.0，tag `v0.5.0` → `38ee702`）。
 M6/R12 提供了两端本地 loopback 联调示例（见下文「R12 本地 loopback 联调」）。

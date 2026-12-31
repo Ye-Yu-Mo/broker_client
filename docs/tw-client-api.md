@@ -1,5 +1,8 @@
 # Client API 文档
 
+> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M20 核对）
+> 文档索引见 [`docs/index.md`](index.md)。
+
 本文档面向接入 stock-broker-tw-server 的客户端开发者，覆盖 HTTP API 与 WebSocket 推送。
 
 - 服务默认地址：`http://127.0.0.1:8000`

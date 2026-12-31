@@ -6,6 +6,8 @@ tdd: false
 
 # TODO-M9: 0.5.0 发布收尾（docs-only：CHANGELOG 补 `client-ft`/`FtClient` + 文档一致性）
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 对应 PLAN：`PLAN.md` §5/§6 M9　状态：todo_ready（待实现）
 > 程序阶段：P1　事实基准：2026-12-22（canonical `release/v0.4.1` HEAD `339428ae`；`broker_client 0.5.0` 发布准备完成，未 tag/publish）
 > 决策依据：用户 2026-12-22 22:43 催 0.5.0 发布准备；plan 复核缺口见 `docs/release-0.5.0.md` §3。

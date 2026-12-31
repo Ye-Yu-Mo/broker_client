@@ -6,6 +6,8 @@ status: accepted
 
 # TODO-M14: A 股 live typed 后续（`sync_order`/`fills[]`/`reconcile`/`health.live_gate` + 协议兼容）
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 对应 PLAN：`PLAN.md` §5/§6 M14　状态：**accepted/committed**（TODO 验收 sha `0c50df00`；实现 commit `ebdaae6b`；33 wiremock tests；E1–E5；a_server M18 契约已验收/合入；无 TDD lane（todo 共享工作区）；不 push/不部署）
 > 程序阶段：P1　事实基准：2026-12-29（canonical `8ae1c06c`，M12 已合并 `9f1fc7b8`、M1–M13 已交付；crate 0.5.0）
 > 决策依据：D111（不裸 HTTP，消费方经 typed client）；D206/D228 解除（用户 2026-12-28 14:52 CST 恢复 A/TW 定投准备）；

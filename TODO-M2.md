@@ -5,6 +5,8 @@ tdd: false
 
 # TODO-M2: A 股字段契约对齐（B6）+ 0.4.2 多账户归因回归
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 受验 SHA：f3e5c9e68f87fc175d4d40a1d48648824862fe58
 > 对应 PLAN：`PLAN.md` §6 M2　状态：待实现
 > 程序阶段：P1　事实基准：`stock_broker_a_server` 0.4.2（未打 tag，2026-12-10 读码）

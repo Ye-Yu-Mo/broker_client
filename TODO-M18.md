@@ -6,6 +6,8 @@ status: accepted
 
 # TODO-M18: 0.5.0 发布材料收口（docs-only）
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交（主提交 `ebdaae6`；docs-only）；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 对应 PLAN：`PLAN.md` §5/§6 M18　状态：**todo_ready（docs-only；`tdd: false`）**
 > 程序阶段：P1　事实基线：2026-12-31 canonical `ebdaae6b`（`release/v0.4.1`；M1–M14 已交付；crate 0.5.0 未 tag/publish）
 > 决策依据：main@broker 2026-12-31 批准本批 T1（items #5）；用户 item 121 已批准 `broker_client 0.5.0` 发布

@@ -1,9 +1,11 @@
 # PLAN: broker_client — A/TW 客户端契约对齐
 
-> 版本：v0.4.x → v0.5.0（0.5.0 发布准备完成，待用户 tag/publish）　日期：2026-12-22　作者：plan@broker_client
+> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + mpt `status` / 本文件 §5–§6；0.5.0 已于 2026-12-31 发布，M1–M14/M16–M19 已验收/已提交，M15 planned-blocked，M20 docs 收口）
+> 版本：v0.4.x → v0.5.0（**0.5.0 已于 2026-12-31 发布**：crates.io 0.5.0 / tag `v0.5.0` → `38ee702`；见 `docs/release-0.5.0.md` §5）　日期：2026-12-22　作者：plan@broker_client
 > 程序阶段：P1　状态：active
 > 契约：`broker-http-v1` @ `stock_broker_a_server@v0.4.1`（pinned_sha 4abff1f；v0.4.2 未打 tag，pin 由 main/user 决定）
 > TW 事实基准：`stock_broker_tw_server@v0.1.10`
+> 文档索引真源：`docs/index.md`（事实优先级：代码/git/线上实测 > 文档）
 
 ## 1. 目标
 
@@ -53,10 +55,11 @@
 | M13 | DCA A 股 M88 客户端依赖（模拟专用） | 保留 canonical 的 M12 E1 驻留受理补丁，在隔离 lane 落地受理、类型化只读回读和具名账户＋标的单次撮合 | 见 `TODO-M13.md`；本地证据、版本和源码 SHA；由 main 审阅；**accepted/committed**（TODO accept `7258edad`；lane commit `d76c169c` → merge `dadef091`；E1–E14） | a_server M17 `3029b0f`；撤单等待服务端原子 mock/account 校验；ft_slicing 0.4.2 pin 保持 |
 | M14 | A 股 live typed 后续（`sync_order`/`fills[]`/`reconcile`/`health.live_gate` + 协议兼容） | `AClient::sync_order`（单跳 POST `/v1/orders/{id}/sync`，门禁顺序 `mock_only`→live write gate→COID 全部零 HTTP；回执 fail-closed 校验 `fills[]`/`status_semantic`/`fill_price`/`is_final`/`filled_quantity`，不重试不重定向）、`AClient::reconcile(day)`（只读 GET `/v1/reconcile?day=`，严格公历 `YYYY-MM-DD` 零 HTTP、`ReconcileReport::{is_ok,diffs}` `ok` 缺失/矛盾 fail-closed）、`LiveGateStatus` + `a::Health.live_gate` additive typed、`OrderStatusSemantic` + `Order::status_semantic_kind`（`Order` 字段/`extra` 布局不变）、`OrderFill` 别名 + `src/lib.rs` 重导出、`tests/live_followup.rs`（自动发现，不改 Cargo.toml）+ `docs/a-client-api.md` | 见 `TODO-M14.md` 验收标准；**accepted/committed**（TODO accept `0c50df00`；实现 commit `ebdaae6b`；E1–E5；`tests/live_followup.rs` 33 passed；无 TDD lane（todo 共享工作区）） | a_server M18 已验收/合入（`eb023e7`/`3d82a40`，`docs/live-20261228-contract.md`）；复用 M12；不依赖 M20；m14 已合入 canonical（不 push/不部署） |
 | M15 | A 股驻留 mock scoped cancel/replace（M13 阻塞解除；等 a_server M20 契约） | `RestingMockScope{account,symbol?,parent_id?}` + `AClient::cancel_resting_mock_order`/`replace_resting_mock_order`（mock-only 必需、single-hop 写不重试不重定向、响应 fail-closed、400 `*_scope_invalid`/409 `*_scope_mismatch`/404 保留 code+status）、`tests/a_mock_resting_scope.rs` + `docs/a-client-api.md` | 见 `TODO-M15.md` 验收标准（草案，待契约定稿） | **planned — blocked-by a_server M20（延后；M20 仍 `planned`/未交付）**；a_server M20 原子 scope 契约落地/验收后由 main 确认再转 todo_ready；不 claim/spawn；不改 M13 三入口语义；不改泛用 mock-only 拒绝 |
-| M18 | 0.5.0 发布材料收口（docs-only：CHANGELOG 补 M10–M14 + PLAN/TODO 状态 + README/契约部署状态修正 + release runbook 用户命令清单） | `CHANGELOG.md` `[0.5.0]` 补 M10–M14 条目（实际合并 sha/内容）；PLAN M10–M15 行与 TODO-M10/M11/M12/M14 正文状态改为 accepted/committed 实际 SHA；M15 标 blocked-by a_server M20；`README.md` / `docs/ft-client-contract.md` / `docs/ft-client-api.md` 去掉 ft_server「尚未部署」旧话（以 infra inventory 事实为准）；`docs/release-0.5.0.md` 范围表补 M10–M14 + 用户本人发布精确命令 checklist + 复跑只读检查；M16/M17 另批（T3/T4）；不改 `src/`/`tests/`/`Cargo.toml`/`Cargo.lock`/版本 | 见 `TODO-M18.md` 验收标准 | M10–M14 已提交（`119cd1ca`/`e361b455`、`00002c16`/`7ded5b33`、`fd24729f`/`9f1fc7b8`、`d76c169c`/`dadef091`、`ebdaae6b`）；用户 item 121 已批准 0.5.0 发布（tag/push/`cargo publish` 由用户本人执行）；不 tag/push/publish |
-| M16 | A 股 `reconcile` / `sync_order` 证据 typed 对齐 a_server M27–M29（T3；additive） | `ReconcileEvidence`（`snapshot_age_ms`/`*_available`/`sources_used` 等 + `extra`）+ 新 diff kinds（`broker_activity_unrecorded`/`local_fill_unmatched`/`account_coverage_missing`/`snapshot_stale`；未知 kind 原样保留）；派生 `verified`（默认阈值 `300_000` ms，可配置）/`is_authoritative_ok()`（`is_ok()` 语义不变）；`Order::sync_evidence()`/`recovery_candidates()` typed（`evidence` 仍在 `extra`，旧 payload 兼容、畸形 fail-closed）；`tests/a_reconcile_coverage.rs` + `docs/a-client-api.md` | 见 `TODO-M16.md` 验收标准 | main@broker 109 定稿（a_server M27 `2e82d2e2` / M28 `d57dc8e7` / M29 `bb3e3d5`，canonical `23565a09`）；仅本地 wiremock；不改既有字段/`is_ok()`/版本/CHANGELOG；不部署/不真钱/不 push |
-| M17 | TwClient 只读 live gate / readiness typed（T4；additive） | `TwLiveGateState`（`closed`/`not_approved`/`open` + fail-closed `Blocked`）、`TwReadiness` / `TwSubaccountReadiness` / `TwSubaccountList` / `TwSubaccount`、`TwClient::list_subaccounts()` / `subaccount_readiness(id)`；未知/缺失/`false`(sim) 一律 fail-closed blocked；`ready_for_real_orders`/`config_mode_600`/`live_orders_blocked`/`reasons` 规则；不新增请求字段（请求体逐字节不变）；`tests/tw_readiness.rs` + `docs/tw-client-api.md` | 见 `TODO-M17.md` 验收标准 | main@broker 110 定稿（tw_server M8 `docs/api.md` §12、`subaccounts.py:581-624`、`http.py:1054-1079`；ft-main 核对真源）；仅本地 wiremock；不改既有写入口/版本/CHANGELOG；不部署/不真钱/不 push |
-| M19 | 0.5.0 发布后回填（docs-only：release runbook「发布结果」+ README/API 文档状态改 0.5.0 已发布） | `docs/release-0.5.0.md` 追加「发布结果」小节（日期 2026-12-31；crates.io created `2026-12-31T09:07:35Z`、yanked=false、checksum `b068197d…b28042`；tag `v0.5.0` → `38ee702d…`，annotated tag `a550b949`）；`README.md` / `docs/ft-client-api.md` / `docs/a-client-api.md` 状态改为「0.5.0 已发布」；不改源码/Cargo/CHANGELOG | 见 `TODO-M19.md` 验收标准 | 用户已完成 0.5.0 发布（crates.io + tag；proxy 17:50 CST 复核 + 本仓 2026-12-31 只读复核一致）；docs-only；不 push/tag/publish |
+| M18 | 0.5.0 发布材料收口（docs-only：CHANGELOG 补 M10–M14 + PLAN/TODO 状态 + README/契约部署状态修正 + release runbook 用户命令清单） | `CHANGELOG.md` `[0.5.0]` 补 M10–M14 条目（实际合并 sha/内容）；PLAN M10–M15 行与 TODO-M10/M11/M12/M14 正文状态改为 accepted/committed 实际 SHA；M15 标 blocked-by a_server M20；`README.md` / `docs/ft-client-contract.md` / `docs/ft-client-api.md` 去掉 ft_server「尚未部署」旧话（以 infra inventory 事实为准）；`docs/release-0.5.0.md` 范围表补 M10–M14 + 用户本人发布精确命令 checklist + 复跑只读检查；M16/M17 另批（T3/T4）；不改 `src/`/`tests/`/`Cargo.toml`/`Cargo.lock`/版本 | 见 `TODO-M18.md` 验收标准；**accepted/committed**（主提交 `ebdaae6`；docs-only） | M10–M14 已提交（`119cd1ca`/`e361b455`、`00002c16`/`7ded5b33`、`fd24729f`/`9f1fc7b8`、`d76c169c`/`dadef091`、`ebdaae6b`）；用户 item 121 已批准 0.5.0 发布（tag/push/`cargo publish` 由用户本人执行）；不 tag/push/publish |
+| M16 | A 股 `reconcile` / `sync_order` 证据 typed 对齐 a_server M27–M29（T3；additive） | `ReconcileEvidence`（`snapshot_age_ms`/`*_available`/`sources_used` 等 + `extra`）+ 新 diff kinds（`broker_activity_unrecorded`/`local_fill_unmatched`/`account_coverage_missing`/`snapshot_stale`；未知 kind 原样保留）；派生 `verified`（默认阈值 `300_000` ms，可配置）/`is_authoritative_ok()`（`is_ok()` 语义不变）；`Order::sync_evidence()`/`recovery_candidates()` typed（`evidence` 仍在 `extra`，旧 payload 兼容、畸形 fail-closed）；`tests/a_reconcile_coverage.rs` + `docs/a-client-api.md` | 见 `TODO-M16.md` 验收标准；**accepted/committed**（merge `16b5835`；lane commit `7bcfc66`） | main@broker 109 定稿（a_server M27 `2e82d2e2` / M28 `d57dc8e7` / M29 `bb3e3d5`，canonical `23565a09`）；仅本地 wiremock；不改既有字段/`is_ok()`/版本/CHANGELOG；不部署/不真钱/不 push |
+| M17 | TwClient 只读 live gate / readiness typed（T4；additive） | `TwLiveGateState`（`closed`/`not_approved`/`open` + fail-closed `Blocked`）、`TwReadiness` / `TwSubaccountReadiness` / `TwSubaccountList` / `TwSubaccount`、`TwClient::list_subaccounts()` / `subaccount_readiness(id)`；未知/缺失/`false`(sim) 一律 fail-closed blocked；`ready_for_real_orders`/`config_mode_600`/`live_orders_blocked`/`reasons` 规则；不新增请求字段（请求体逐字节不变）；`tests/tw_readiness.rs` + `docs/tw-client-api.md` | 见 `TODO-M17.md` 验收标准；**accepted/committed**（merge `38ee702`；lane commit `91a07e7`） | main@broker 110 定稿（tw_server M8 `docs/api.md` §12、`subaccounts.py:581-624`、`http.py:1054-1079`；ft-main 核对真源）；仅本地 wiremock；不改既有写入口/版本/CHANGELOG；不部署/不真钱/不 push |
+| M19 | 0.5.0 发布后回填（docs-only：release runbook「发布结果」+ README/API 文档状态改 0.5.0 已发布） | `docs/release-0.5.0.md` 追加「发布结果」小节（日期 2026-12-31；crates.io created `2026-12-31T09:07:35Z`、yanked=false、checksum `b068197d…b28042`；tag `v0.5.0` → `38ee702d…`，annotated tag `a550b949`）；`README.md` / `docs/ft-client-api.md` / `docs/a-client-api.md` 状态改为「0.5.0 已发布」；不改源码/Cargo/CHANGELOG | 见 `TODO-M19.md` 验收标准；**accepted/committed**（主提交 `ec622fa`；docs-only） | 用户已完成 0.5.0 发布（crates.io + tag；proxy 17:50 CST 复核 + 本仓 2026-12-31 只读复核一致）；docs-only；不 push/tag/publish |
+| M20 | 文档真源收口（docs-only：`docs/index.md` 索引 + `last_verified` + SUPERSEDED 横幅 + README 现状刷新） | 新建 `docs/index.md` 真源表（主题 → 权威文档 → `last_verified` → owner；PLAN=里程碑状态真源、`docs/index.md`=文档索引真源、handoff 冻结、evidence 机器写入、agent-questions 流程记录；历史归档口径；事实优先级 代码/git/线上实测 > 文档）；`README.md`/`PLAN.md`/主题文档头部加 `last_verified`（2026-12-31 + canonical HEAD `ec622fa` + 校验方式 `git rev-parse HEAD` + PLAN 状态）；历史 `TODO-M1..M14/M16..M19` 文首 SUPERSEDED 横幅（保留原位、不删历史；TODO-M15 仍 planned/blocked 不标）；历史快照文档原位 SUPERSEDED（`12-28-live-critical-path.md`、`a-client-coverage-audit.md`、`broker-a-mock-readonly-scoping.md`、`m13-3-a-order-status-mapping.md`）；`README.md` 现状与代码/git 一致并指向 `docs/index.md` | 见 `TODO-M20.md` 验收标准；`docs/index.md` 链接全部存在；`scope_check(M20)` PASS；仅 docs 变更；不跑 cargo/不部署/不 push | 2026-12-31 用户指示（audit 连续 4/4 FAIL 文档真源类）+ broker-main 派单 item 275；docs-only；不重开代码 lane；不 push |
 
 ## 6. 里程碑详情
 
@@ -590,7 +593,7 @@
 
 ### M18 — 0.5.0 发布材料收口（docs-only）
 
-- 状态：**todo_ready（docs-only；`tdd: false`；2026-12-31 由 main@broker 批准 T1，item 121 用户批准 0.5.0 发布）**。
+- 状态：**accepted/committed**（主提交 `ebdaae6`；docs-only；`TODO-M18.md`；2026-12-31）。
 - 背景：0.5.0 发布准备自 2026-12-22（M7/M9）后，M10–M14 陆续合入 canonical（`119cd1ca`/`e361b455`、
   `00002c16`/`7ded5b33`、`fd24729f`/`9f1fc7b8`、`d76c169c`/`dadef091`、`ebdaae6b`），但 `CHANGELOG.md`
   `[0.5.0]` 未覆盖 M10–M14、PLAN/TODO 仍有 `todo_ready` 旧状态、README/契约仍写 ft_server「尚未部署」、
@@ -614,7 +617,7 @@
 
 ### M16 — A 股 `reconcile` / `sync_order` 证据 typed 对齐 a_server M27–M29（T3；additive）
 
-- 状态：**todo_ready（2026-12-31 main@broker 批准 T3 / items #7；109 定稿口径；TDD）**。
+- 状态：**accepted/committed**（merge `16b5835`；lane commit `7bcfc66`；`TODO-M16.md`；2026-12-31）。
 - 背景：12-31 T1 事故证明 `ReconcileReport::is_ok()`（仅 `ok==Some(true) && diffs==Some([])`）会把“快照陈旧/面板未读
   导致全盲”判健康；a_server M27（`2e82d2e2`）/M28（`d57dc8e7`）/M29（`bb3e3d5`，canonical `23565a09`，未部署 Air）
   已改为 fail-closed 并在 wire 输出 `evidence` + 新 diff kinds + sync `evidence.recovery_candidates`。本 M 只读对齐真实 wire
@@ -637,7 +640,7 @@
 
 ### M17 — TwClient 只读 live gate / readiness typed（T4；additive）
 
-- 状态：**todo_ready（2026-12-31 main@broker 批准 T4 / items #8；110 定稿口径；ft-main 核对真源；TDD）**。
+- 状态：**accepted/committed**（merge `38ee702`；lane commit `91a07e7`；`TODO-M17.md`；2026-12-31）。
 - 背景：TW 01-08 live 前置；`TwClient` 无 subaccounts/readiness/live_gate typed 只读面；tw_server M8（`docs/api.md` §12、
   `subaccounts.py:581-624`、`http.py:1054-1079`）提供只读 `/api/v1/subaccounts` 与 `/api/v1/subaccounts/{id}/readiness`。
 - 目标（详见 `TODO-M17.md` §0/§1；影响文件 5 个）：
@@ -657,7 +660,7 @@
 
 ### M19 — 0.5.0 发布后回填（docs-only）
 
-- 状态：**todo_ready（docs-only；`tdd: false`；2026-12-31 Proxy 派发，按 `docs/release-0.5.0.md` §5 第 8 步）**。
+- 状态：**accepted/committed**（主提交 `ec622fa`；docs-only；`TODO-M19.md`；2026-12-31）。
 - 背景：`broker_client 0.5.0` 已由用户本人发布并验证（crates.io `0.5.0` created `2026-12-31T09:07:35Z`、`yanked=false`、
   checksum `b068197d9c035f0560bad569c40e97db574a2f045cf9b10db57b994937b28042`；远端 `v0.5.0^{}` =
   `38ee702db4533f55aefcdfeeedc3b792521eedf4` = canonical HEAD，annotated tag `a550b949`；proxy 17:50 CST 复核 +
@@ -670,3 +673,18 @@
 - 交付物/验收：见 `TODO-M19.md` §1 与验收标准。
 - 证据要求：`evidence_run(M19)` 记录 `TODO-M19.md` §4 命令。
 - 风险 / 回滚：纯文档；回滚 = revert 本 M 提交；不回改已发布包内容（不重发同一版本）。
+
+### M20 — 文档真源收口（docs-only）
+
+- 状态：**todo_ready（docs-only；`tdd: false`；2026-12-31 用户指示 + broker-main 派单 item 275）**。
+- 背景：audit 连续 4/4 FAIL 均为文档真源类（无 `docs/index.md`、`README.md`/`PLAN.md`/主题文档无 `last_verified`、历史 TODO 未标归档、README 有旧状态）；事实基线 canonical HEAD `ec622fa`（0.5.0 已发布，M19 已提交）。
+- 目标（详见 `TODO-M20.md` §0/§1；不重开代码 lane）：
+  1. 新建 `docs/index.md` 真源表（主题 → 权威文档 → `last_verified` → owner）；写明 `PLAN.md` 是里程碑状态真源、`docs/index.md` 是文档索引真源、`docs/milestones/**/handoff.md` 是 TDD 冻结证据（不改写）、`docs/evidence/*.jsonl` 机器写入、`docs/agent-questions.md` 属流程记录（不作事实索引）；历史归档口径；事实优先级 代码/git/线上实测 > 文档；
+  2. `README.md`、`PLAN.md`、主题文档（`a-client-api`/`tw-client-api`/`ft-client-api`/`ft-client-contract`/`r12-loopback`/`release-0.5.0`）头部加 `last_verified`（2026-12-31 + canonical HEAD `ec622fa` + 校验方式 `git rev-parse HEAD` + PLAN 状态）；
+  3. 过时/重复文档原位 SUPERSEDED（保留历史/审计记录、不断链）：`12-28-live-critical-path.md`、`a-client-coverage-audit.md`、`broker-a-mock-readonly-scoping.md`、`m13-3-a-order-status-mapping.md`；历史 `TODO-M1..M14/M16..M19` 文首 SUPERSEDED 横幅（`TODO-M15.md` 仍 planned/blocked，不标归档）；
+  4. `README.md` 现状与代码/git 一致（0.5.0 已发布、项目结构、文档索引指针）；
+  5. 文档规则写入 `docs/index.md`（新/改权威文档带 `last_verified`；只改真源、不新增平行文档）。
+- 边界：docs-only；不改 `src/**`/`tests/**`/`Cargo.toml`/`Cargo.lock`/`rust-toolchain.toml`/`config/**`；不跑 `cargo`；不改 `docs/milestones/**/handoff.md` 与手写 `docs/evidence/*.jsonl`；不改 `docs/agent-questions.md`；不部署/不 push；编辑只用 Edit/apply_patch（根 `CLAUDE.md` §6.15）。
+- 交付物/验收：见 `TODO-M20.md` §1 与验收标准。
+- 证据要求：`evidence_run(M20)` 记录 `TODO-M20.md` §4 命令。
+- 风险 / 回滚：纯文档；回滚 = revert 本 M 提交。

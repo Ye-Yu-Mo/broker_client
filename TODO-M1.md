@@ -1,5 +1,7 @@
 # TODO-M1: broker_client 适配 A / TW server 最新一轮更新
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 受验 SHA：f6cfd8cb387fc7f54f824960659496f2aeecc068
 
 > 状态：已验收

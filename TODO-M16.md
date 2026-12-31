@@ -6,6 +6,8 @@ status: accepted
 
 # TODO-M16: A 股 `reconcile` / `sync_order` 证据 typed 对齐 a_server M27–M29（T3；additive）
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交（merge `16b5835`）；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 对应 PLAN：`PLAN.md` §5/§6 M16　状态：**todo_ready（待实现；TDD：test red → todo green → test verify → plan accept）**
 > 程序阶段：P1　事实基线：2026-12-31 canonical `ebdaae6b`（`release/v0.4.1`；M1–M14 已交付；crate 0.5.0；不 push/不部署）
 > 决策依据：main@broker 2026-12-31 批准本批 T3（items #7）＋ **109 定稿口径**（main@broker → plan@broker_client，air-main + risk-main 定稿）：

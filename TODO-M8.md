@@ -6,6 +6,8 @@ tdd: true
 
 # TODO-M8: broker-a 模拟盘执行 + 只读账户视图（typed client）
 
+> **SUPERSEDED（历史归档，2026-12-31 M20 标注）**：本里程碑已验收/已提交；本文件仅作历史记录（内容不删改），现行里程碑进展见 [PLAN.md](PLAN.md) 与 [docs/index.md](docs/index.md)。
+
 > 对应 PLAN：`PLAN.md` §5/§6 M8　状态：todo_ready（待实现）
 > 程序阶段：P1　事实基准：2026-12-22（HEAD `3f8a15a`，`broker_client 0.4.2`；`stock_broker_a_server` docs/api.md 0.4.2）
 > 决策依据：D165（root `4a37d86`）：Q-root-113=A（定投拆单 broker-a 模拟盘：经 broker_client → stock_broker_a_server mock 下单）

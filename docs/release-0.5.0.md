@@ -1,5 +1,8 @@
 # broker_client 0.5.0 发布 Runbook / Checklist
 
+> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M20 核对）
+> 文档索引见 [`docs/index.md`](index.md)。
+>
 > 生成：2026-12-22（plan@broker_client，22:43–22:55 CST 实测）　更新：2026-12-31（M18 docs-only 收口；plan@broker_client）
 > 状态：**0.5.0 已于 2026-12-31 发布（crates.io 0.5.0 / tag `v0.5.0` → `38ee702`；发布结果见 §5「发布结果（2026-12-31）」）；发布材料已收口（M10–M14 已合入 canonical；M18 补 CHANGELOG/范围表/命令清单）；用户 item 121 已批准 0.5.0 发布**
 > 事实基准：本次实测 @ canonical `release/v0.4.1` HEAD `ebdaae6b` + M18 docs 工作树（M1–M14 已交付；工作树有 M18 docs 改动）

@@ -1,11 +1,15 @@
 # broker_client
 
+> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；0.5.0 已于 2026-12-31 发布，M1–M14/M16–M19 已验收/已提交，M15 planned-blocked）
+> 文档索引真源：[`docs/index.md`](docs/index.md)（事实优先级：代码/git/线上实测 > 文档）
+
 [![CI](https://github.com/Ye-Yu-Mo/broker_client/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-Yu-Mo/broker_client/actions/workflows/ci.yml)
 
-默认支持以下两个交易服务的 Rust 异步客户端库：
+默认支持以下两个交易服务的 Rust 异步客户端库（另提供可选 `client-ft` feature 的非凸仿真盘客户端 `FtClient`）：
 
 - **A 股 server**（`AClient`）— [stock_broker_a_server](https://github.com/Ye-Yu-Mo/stock_broker_a_server)：同花顺 macOS 自动化交易服务
 - **台股 server**（`TwClient`）— [stock-broker-tw-server](https://github.com/Ye-Yu-Mo/stock-broker-tw-server)：台股交易服务
+- **非凸仿真盘**（`FtClient`，feature `client-ft`，默认关闭）— `stock_broker_ft_server`：见下文「FtClient」。
 
 库提供统一的异步 HTTP 基础、类型化模型、WebSocket 事件流、自动重连、缓存降级元数据，以及安全的写操作默认行为。
 
@@ -15,7 +19,7 @@
 |---|---|---|
 | `client-a` | 是 | A 股 server 客户端（`AClient`） |
 | `client-tw` | 是 | 台股 server 客户端（`TwClient`） |
-| `client-ft` | 否 | 非凸仿真盘客户端 `FtClient`（本地测试） |
+| `client-ft` | 否 | 非凸仿真盘客户端 `FtClient`（loopback/仿真盘；默认只读） |
 | `ws` | 否 | WebSocket 事件流与自动重连支持 |
 
 ```bash
@@ -343,16 +347,23 @@ src/
 ├── config.rs          # 共享 ClientConfig 和 URL 工具
 ├── error.rs           # 统一 Error / Result
 ├── http.rs            # 共享异步 HTTP 客户端
+├── lib.rs             # crate 入口与重导出
 ├── response.rs        # TW / A 股响应 envelope 解析
+├── types.rs           # 统一类型与 BrokerEvent
 └── client/
+    ├── mod.rs
+    ├── broker.rs      # 统一 BrokerClient trait
     ├── a/             # A 股 server 客户端
     │   ├── mod.rs
     │   ├── types.rs
     │   └── ws.rs
-    └── tw/            # 台股 server 客户端
+    ├── tw.rs          # 台股 server 客户端入口
+    ├── tw/            # 台股类型与事件流
+    │   ├── types.rs
+    │   └── ws.rs
+    └── ft/            # 非凸仿真盘客户端（client-ft）
         ├── mod.rs
-        ├── types.rs
-        └── ws.rs
+        └── types.rs
 ```
 
 ## 开发
@@ -366,8 +377,11 @@ cargo doc --no-deps --all-features
 
 ## 文档
 
+- [`docs/index.md`](docs/index.md) — 文档真源索引（主题 → 权威文档；本仓文档入口）
 - `docs/a-client-api.md` — A 股 server API 文档
 - `docs/tw-client-api.md` — 台股 server API 文档
+- `docs/ft-client-api.md` — FtClient API 与模拟校验示例
+- `docs/release-0.5.0.md` — 0.5.0 发布 runbook 与发布结果
 - `CHANGELOG.md` — 变更记录
 
 ## License
