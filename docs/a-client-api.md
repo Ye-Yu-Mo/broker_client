@@ -1,6 +1,6 @@
 # HTTP / WebSocket API
 
-> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M20 核对）
+> last_verified: 2027-01-01（canonical HEAD `66c33c5`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M21 核对）
 > 文档索引见 [`docs/index.md`](index.md)。
 
 所有需要鉴权的接口通过请求头传递：
@@ -34,7 +34,7 @@ X-Auth-Token: <token>
 - `GET /v1/health/live`：毫秒级存活探针，不触碰 AX、不读快照；只证明进程活着
 - `GET /v1/metrics`：Prometheus 文本格式指标
 
-查询接口支持限流；超限返回 `429`。查询失败且本地有最近快照时，会降级返回缓存并在响应中标记 `from_cache: true` 与 `cached_at`；快照已过期时还会带 `stale: true`。客户端 `Cached<T>` 同时保留这三个标记（`stale: Option<bool>`，服务端未带该键时为 `None`）。
+查询接口支持限流；超限返回 `429`。查询失败且本地有最近快照时，会降级返回缓存并在响应中标记 `from_cache: true` 与 `cached_at`；快照已过期时还会带 `stale: true`。客户端 `Cached<T>` 同时保留这三个标记（`stale: Option<bool>`，服务端未带该键时为 `None`）。`cached_at` 在服务端是 **epoch 毫秒 JSON 数值**（`Option<u64>`）；客户端 `Cached<T>::cached_at` 与 `AEvent::QueryCacheHit::cached_at` 类型仍为 `Option<String>`，反序列化同时接受数值（归一为十进制字符串，如 `"1766400000000"`）与旧/异常字符串（原样保留，含 ISO-8601）；`null`/缺失为 `None`。
 
 ## 响应字段契约（B6 对齐）
 
@@ -823,3 +823,27 @@ async fn demo(client: &AClient) -> Result<(), broker_client::Error> {
 - `ws.lagged`：广播通道消费滞后，部分事件已被丢弃；`data.skipped` 为跳过的事件数量
 
 > `ws.lagged` 意味着**订阅方已经漏事件了**，不是心跳。收到后应重新拉取账户/持仓/委托快照，而不是继续依赖增量推送。
+
+### M21 传输层与 WebSocket 行为（BC-1/2/3/5/6/7）
+
+- **共享 `HttpClient` 单跳、无传输层重试**：`HttpClient::new` 与 `single_hop` 共用同一 reqwest builder：
+  `redirect::Policy::none()` + `retry(reqwest::retry::never())`。所有请求（含 A live `submit_order`/`cancel_order`/
+  `replace_order`、mock/控制端点与 GET）**不跟随** `301/302/303/307/308`，收到即 `Error::Http { status, body }`；
+  reqwest 内部不会重放任何请求（写 POST/DELETE 仍只有 1 次尝试；GET 的线性重试仅由客户端自己的 `config.retry` 循环执行）。
+- **WebSocket 建连超时**：`connect_async` 外包 `tokio::time::timeout(ClientConfig.timeout, ...)`（默认 10s）；
+  超时返回 `Error::Timeout`（`event_stream` 中以 `_connect_error` 事件呈现，之后按 `ws_max_reconnect_attempts`
+  计数，耗尽发 `_stream_terminated`）。
+- **WebSocket 鉴权**：按 `ClientConfig.auth_method` 发送 token 头（`Bearer` → `Authorization: Bearer <token>`；
+  `XAuthToken` → `X-Auth-Token: <token>`），与 HTTP 层同源；a_server `ws_authorized` 两种都接受。
+- **A 侧 keepalive / 读空闲**：`event_stream` 连接建立后每 **15s** 发 text `"ping"`（a_server 回 text `"pong"`）；
+  text `"pong"` 帧仅作活性信号，**不会**作为业务事件转发（不产生 `_malformed`）。任何入站帧（含 pong/心跳）都刷新
+  读空闲计时；**30s** 内未收到任何帧视为半开死链，发出
+  `AEvent::Unknown { type_name: "_idle_timeout", data: "no WebSocket frame received for <N> ms", timestamp_ms: None }`
+  （转统一 `BrokerEvent::Unknown` 原样保留 `type_name`），随后按既有重连/backoff 规则重连。既有事件名与类型
+  （`_connect_error`/`_stream_terminated`/`ws.lagged` 等）不变；`_idle_timeout` 为 additive 事件名。
+- **客户端侧写校验（零 HTTP）**：`submit_order`（live/mock/dry_run）在既有门禁后校验 `client_order_id`/`symbol`
+  非空白、`price` 有限且 `> 0`、`quantity > 0`；`ReplaceRequest::validate` 除「至少一个字段」外校验
+  `new_price` 有限且 `> 0`、`new_quantity > 0`；不合法返回 `Error::InvalidRequest`，不改变合法请求体字节。
+- 已知 P2 backlog（本 M 未做，不排期）：TW WS resubscribe 首败即 break/毒化锁；FT typed 校验缺口与统一层丢
+  `quantity_e8`；TW→`BrokerEvent` 重序列化改写 wire 负载；统一层缺 `UnifiedOrderState`（TW/FT `is_final` 恒 `None`）；
+  错误码大小写/下划线归一与 TW 200 信封 code 映射。

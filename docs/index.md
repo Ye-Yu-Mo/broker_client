@@ -1,6 +1,6 @@
 # broker_client 文档真源索引
 
-> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` §5/§6；本轮索引核对：全部本地链接目标存在）
+> last_verified: 2027-01-01（canonical HEAD `66c33c5`；校验：`git rev-parse HEAD` + `PLAN.md` §5/§6；本轮 M21 索引更新：全部本地链接目标存在）
 > **真源分工**：`PLAN.md` 是里程碑状态真源（状态只由 mpt-workflow `milestone_*` 工具改，不手改状态行）；
 > 本文件 `docs/index.md` 是文档索引真源（主题 → 权威文档 → `last_verified` → owner）。
 > 事实优先级：**代码/git/线上实测 > 文档**。
@@ -14,16 +14,17 @@
 | 主题 | 权威文档 | last_verified | owner |
 |---|---|---|---|
 | 仓库总览 / 职责 / 硬边界 / 特性 / 快速开始 | [`README.md`](../README.md) | 2026-12-31（末更 2026-12-31；M20 核对并加 `last_verified`） | plan@broker_client（README 写入走 broker-main/main） |
-| 里程碑状态（唯一真源） | [`PLAN.md`](../PLAN.md) | 2026-12-31（末更 2026-12-31；M20 补 `last_verified` 与 M16–M19 状态） | plan@broker_client（状态只由 `milestone_*` 改） |
-| 文档索引（唯一真源，本页） | [`docs/index.md`](index.md) | 2026-12-31（M20 新建） | plan@broker_client |
-| A 股客户端 API（HTTP/WS / typed 模型 / 写门 / reconcile） | [`a-client-api.md`](a-client-api.md) | 2026-12-31（末更 2026-12-31；M19） | plan@broker_client |
-| 台股客户端 API（HTTP/WS / readiness） | [`tw-client-api.md`](tw-client-api.md) | 2026-12-31（末更 2026-12-31；M17/M19） | plan@broker_client |
+| 里程碑状态（唯一真源） | [`PLAN.md`](../PLAN.md) | 2027-01-01（末更 2027-01-01；M21 行/§6 新增） | plan@broker_client（状态只由 `milestone_*` 改） |
+| 文档索引（唯一真源，本页） | [`docs/index.md`](index.md) | 2027-01-01（M21 更新） | plan@broker_client |
+| A 股客户端 API（HTTP/WS / typed 模型 / 写门 / reconcile） | [`a-client-api.md`](a-client-api.md) | 2027-01-01（末更 2027-01-01；M21） | plan@broker_client |
+| 台股客户端 API（HTTP/WS / readiness） | [`tw-client-api.md`](tw-client-api.md) | 2027-01-01（末更 2027-01-01；M21） | plan@broker_client |
 | 非凸仿真盘客户端 API（`FtClient`，feature `client-ft`） | [`ft-client-api.md`](ft-client-api.md) | 2026-12-31（末更 2026-12-31；M19） | plan@broker_client |
 | 非凸仿真盘端点契约（FT HTTP JSON v1） | [`ft-client-contract.md`](ft-client-contract.md) | 2026-12-31（末更 2026-12-31；M18） | plan@broker_client |
 | R12 跨服务 loopback 联调 runbook | [`r12-loopback.md`](r12-loopback.md) | 2026-12-31（索引核对；末更 2026-12-17） | plan@broker_client |
 | 0.5.0 发布 runbook / 发布结果（发布命令仅用户执行） | [`release-0.5.0.md`](release-0.5.0.md) | 2026-12-31（末更 2026-12-31；M19） | plan@broker_client |
 | 最新已验收里程碑记录（M19 验收记录与收口） | [`TODO-M19.md`](../TODO-M19.md) §验收记录 / §收口记录 | 2026-12-31 | plan@broker_client |
 | 最新文档收口记录（M20，本轮到 docs 真源收口） | [`TODO-M20.md`](../TODO-M20.md) §验收记录 / §收口记录 | 2026-12-31 | plan@broker_client |
+| 现行 TODO（M21：第二波自查 P1 修复 BC-1/2/3/5/6/7；`todo_ready`，TDD） | [`TODO-M21.md`](../TODO-M21.md) | 2027-01-01（新建） | plan@broker_client |
 | 现行 TODO 草案（M15：`planned`，blocked-by a_server M20；未归档） | [`TODO-M15.md`](../TODO-M15.md) | 2026-12-31（索引核对；未改） | plan@broker_client |
 | A 股订单状态映射（M10 历史设计记录；`status_semantic` 已由 M14 typed 化） | [`m13-3-a-order-status-mapping.md`](m13-3-a-order-status-mapping.md) | 2026-12-31（**SUPERSEDED**；当前接口以 `a-client-api.md` 为准） | plan@broker_client |
 | 12-28 实盘准备关键路径 / ops-backlog（历史计划快照） | [`12-28-live-critical-path.md`](12-28-live-critical-path.md) | 2026-12-31（**SUPERSEDED**；当前状态见 `PLAN.md` / `release-0.5.0.md`） | plan@broker_client |

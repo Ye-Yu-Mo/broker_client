@@ -1,6 +1,6 @@
 # Client API 文档
 
-> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M20 核对）
+> last_verified: 2027-01-01（canonical HEAD `66c33c5`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M21 核对）
 > 文档索引见 [`docs/index.md`](index.md)。
 
 本文档面向接入 stock-broker-tw-server 的客户端开发者，覆盖 HTTP API 与 WebSocket 推送。
@@ -651,7 +651,9 @@ POST /api/v1/recovery/{client_order_id}/resolve
 WS /ws
 ```
 
-认证使用请求头 `Authorization: Bearer <api_token>`。
+认证使用请求头 `Authorization: Bearer <api_token>`（服务端 HTTP 与 WS 均只认 Bearer；客户端默认
+`AuthMethod::Bearer`）。客户端 WS 按 `ClientConfig.auth_method` 生成 token 头（`XAuthToken` 配置会发
+`X-Auth-Token`，但 TW 服务端不认该头，与 HTTP 层行为一致——接 TW 服务端须使用默认 `Bearer`）。
 
 连接成功后先收到：
 
@@ -661,6 +663,21 @@ WS /ws
   "message": "connected"
 }
 ```
+
+### 9.1.1 客户端 WS 超时与重连（M21）
+
+- **建连超时**：`connect_async` 外包 `tokio::time::timeout(ClientConfig.timeout, ...)`（默认 10s），超时返回
+  `Error::Timeout`；`event_stream` 中以 `_connect_error` 事件呈现，`ws_max_reconnect_attempts` 耗尽后发
+  `_stream_terminated`。
+- **读空闲超时**：服务端每 30s 推送 `heartbeat`（连接时先发 `welcome`）；客户端 90s（> 2×心跳）内未收到任何帧
+  （含 `heartbeat`/控制帧）视为半开死链，发出
+  `TwEvent::Unknown { type_name: "_idle_timeout", data: "no WebSocket frame received for <N> ms" }`
+  （统一 `BrokerEvent::Unknown` 保留 `type_name`）并触发重连/重新 HTTP 订阅。既有 `_connect_error` /
+  `_stream_terminated` / `_resubscribe_error` 事件名与类型不变；`_idle_timeout` 为 additive 事件名。TW 侧不发送
+  应用层 ping（服务端忽略客户端消息，心跳由服务端驱动）。
+- **共享 `HttpClient` 单跳、无传输层重试**：`HttpClient::new` 与 `single_hop` 共用 `redirect::Policy::none()` +
+  `retry(reqwest::retry::never())`；所有 TW HTTP 请求（读与写）不跟随重定向（收到即 `Error::Http`），
+  reqwest 内部不重放；写 POST 只有 1 次尝试，GET 重试仅由客户端 `config.retry` 循环执行。
 
 ### 9.2 接收事件
 
