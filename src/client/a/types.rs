@@ -727,7 +727,35 @@ impl Order {
                 }
             }
         }
+        self.sync_evidence()?;
         Ok(())
+    }
+
+    /// Returns the typed a_server M27/M29 `evidence` object from the legacy
+    /// order's `extra` field (a strict read-only view; `extra` is untouched).
+    ///
+    /// Missing or `null` evidence returns `Ok(None)` (old payloads without
+    /// `evidence` stay valid). Anything else must decode strictly as
+    /// [`SyncEvidence`]; a malformed shape returns [`crate::Error::Decode`]
+    /// (fail-closed).
+    pub fn sync_evidence(&self) -> crate::Result<Option<SyncEvidence>> {
+        match self.extra.get("evidence") {
+            None | Some(Value::Null) => Ok(None),
+            Some(value) => serde_json::from_value(value.clone())
+                .map(Some)
+                .map_err(|_| sync_receipt_error("malformed evidence")),
+        }
+    }
+
+    /// Returns the typed `recovery_candidates` from `extra["evidence"]`.
+    ///
+    /// Missing/`null` evidence yields an empty vector; malformed evidence
+    /// returns [`crate::Error::Decode`] (fail-closed).
+    pub fn recovery_candidates(&self) -> crate::Result<Vec<RecoveryCandidate>> {
+        Ok(self
+            .sync_evidence()?
+            .map(|evidence| evidence.recovery_candidates)
+            .unwrap_or_default())
     }
 
     fn decode_sync_fills(&self) -> crate::Result<Vec<OrderFill>> {
@@ -1295,6 +1323,17 @@ pub enum ReconcileDiffKind {
     CashChange,
     /// Local absolute turnover vs snapshot absolute transaction sum.
     Turnover,
+    /// Broker-side activity (transactions/trades) with no local record
+    /// (a_server M27 additive).
+    BrokerActivityUnrecorded,
+    /// Local fill with no matching broker trade (a_server M27 additive).
+    LocalFillUnmatched,
+    /// Account panel data was unavailable for coverage (a_server M27
+    /// additive; fail-closed).
+    AccountCoverageMissing,
+    /// Account snapshot is older than the freshness threshold (a_server M27
+    /// additive; fail-closed).
+    SnapshotStale,
 }
 
 impl ReconcileDiffKind {
@@ -1304,6 +1343,10 @@ impl ReconcileDiffKind {
             "position_quantity" => Some(Self::PositionQuantity),
             "cash_change" => Some(Self::CashChange),
             "turnover" => Some(Self::Turnover),
+            "broker_activity_unrecorded" => Some(Self::BrokerActivityUnrecorded),
+            "local_fill_unmatched" => Some(Self::LocalFillUnmatched),
+            "account_coverage_missing" => Some(Self::AccountCoverageMissing),
+            "snapshot_stale" => Some(Self::SnapshotStale),
             _ => None,
         }
     }
@@ -1314,8 +1357,66 @@ impl ReconcileDiffKind {
             Self::PositionQuantity => "position_quantity",
             Self::CashChange => "cash_change",
             Self::Turnover => "turnover",
+            Self::BrokerActivityUnrecorded => "broker_activity_unrecorded",
+            Self::LocalFillUnmatched => "local_fill_unmatched",
+            Self::AccountCoverageMissing => "account_coverage_missing",
+            Self::SnapshotStale => "snapshot_stale",
         }
     }
+}
+
+/// Default maximum account snapshot age (ms) accepted by
+/// [`ReconcileReport::verified`] / [`ReconcileReport::is_authoritative_ok`].
+///
+/// Single source of truth matching the a_server
+/// `query.reconcile_max_snapshot_age_ms` default (`300_000` ms = 5 minutes).
+/// Callers that configure a different threshold use
+/// [`ReconcileReport::verified_with_max_snapshot_age_ms`].
+pub const DEFAULT_RECONCILE_MAX_SNAPSHOT_AGE_MS: u64 = 300_000;
+
+/// Typed `evidence` object of `GET /v1/reconcile` (a_server M27 additive).
+///
+/// Every field is optional so partial/older evidence decodes, but
+/// [`ReconcileReport::verified`] is fail-closed: any missing or `false`
+/// availability flag, missing/zero capture time, negative or missing age, or
+/// age above the threshold keeps `verified == false`. Unknown keys are kept
+/// verbatim in [`Self::extra`].
+#[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
+pub struct ReconcileEvidence {
+    /// Epoch ms when the account snapshot was captured (`0`/missing never
+    /// verifies).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_captured_at_ms: Option<u64>,
+    /// Age of the account snapshot in ms. Negative values parse (not a
+    /// decode error) and never verify.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_age_ms: Option<i64>,
+    /// Whether the positions panel was available for reconciliation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positions_available: Option<bool>,
+    /// Whether the orders panel was available for reconciliation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orders_available: Option<bool>,
+    /// Whether the trades panel was available for reconciliation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trades_available: Option<bool>,
+    /// Number of account transactions read for the day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transactions_day_count: Option<u64>,
+    /// Number of account trades read for the day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trades_day_count: Option<u64>,
+    /// Whether today's position quantity panel was available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub positions_today_qty_available: Option<bool>,
+    /// Sources used by the server (`transactions` / `trades` /
+    /// `positions.today_qty`); unknown values are preserved verbatim and do
+    /// not invalidate.
+    #[serde(default)]
+    pub sources_used: Vec<String>,
+    /// Unknown evidence fields.
+    #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
+    pub extra: Value,
 }
 
 /// Read-only reconciliation report from `GET /v1/reconcile?day=YYYY-MM-DD`.
@@ -1330,6 +1431,10 @@ pub struct ReconcileReport {
     /// Differences; missing/`null` stays `None` (fail-closed).
     #[serde(default)]
     pub diffs: Option<Vec<ReconcileDiff>>,
+    /// Typed reconciliation evidence (a_server M27 additive). Missing/`null`
+    /// → `None`; old M18 payloads have no `evidence`.
+    #[serde(default)]
+    pub evidence: Option<ReconcileEvidence>,
     /// Unknown response fields.
     #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
     pub extra: Value,
@@ -1354,6 +1459,51 @@ impl ReconcileReport {
         self.ok == Some(true) && self.diffs.as_ref().is_some_and(Vec::is_empty)
     }
 
+    /// Client-derived verification verdict using the default snapshot
+    /// freshness threshold [`DEFAULT_RECONCILE_MAX_SNAPSHOT_AGE_MS`].
+    ///
+    /// Not a wire field. Stricter than [`Self::is_ok`]: requires `ok == true`,
+    /// an explicit empty `diffs` array, typed `evidence` with all four
+    /// availability flags `true`, a positive `snapshot_captured_at_ms`, and a
+    /// non-negative `snapshot_age_ms` within the threshold. Anything missing
+    /// or mismatched is `false` (fail-closed).
+    pub fn verified(&self) -> bool {
+        self.verified_with_max_snapshot_age_ms(DEFAULT_RECONCILE_MAX_SNAPSHOT_AGE_MS)
+    }
+
+    /// Same as [`Self::verified`] with a caller-supplied maximum snapshot age
+    /// in milliseconds (mirrors a_server `query.reconcile_max_snapshot_age_ms`).
+    pub fn verified_with_max_snapshot_age_ms(&self, max_snapshot_age_ms: u64) -> bool {
+        let Some(evidence) = self.evidence.as_ref() else {
+            return false;
+        };
+        self.is_ok()
+            && evidence.positions_available == Some(true)
+            && evidence.orders_available == Some(true)
+            && evidence.trades_available == Some(true)
+            && evidence.positions_today_qty_available == Some(true)
+            && evidence
+                .snapshot_captured_at_ms
+                .is_some_and(|captured| captured > 0)
+            && evidence
+                .snapshot_age_ms
+                .is_some_and(|age| age >= 0 && (age as u64) <= max_snapshot_age_ms)
+    }
+
+    /// Authoritative gate: `true` only when [`Self::verified`] is `true`
+    /// (default threshold). Callers that fail closed on reconciliation should
+    /// use this instead of the legacy [`Self::is_ok`], which ignores
+    /// evidence freshness/coverage.
+    pub fn is_authoritative_ok(&self) -> bool {
+        self.verified()
+    }
+
+    /// Same as [`Self::is_authoritative_ok`] with a caller-supplied maximum
+    /// snapshot age in milliseconds.
+    pub fn is_authoritative_ok_with_max_snapshot_age_ms(&self, max_snapshot_age_ms: u64) -> bool {
+        self.verified_with_max_snapshot_age_ms(max_snapshot_age_ms)
+    }
+
     pub(crate) fn validate_reconcile_receipt(&self, requested_day: &str) -> crate::Result<()> {
         if let Some(day) = self.day.as_deref() {
             if day != requested_day {
@@ -1369,6 +1519,43 @@ impl ReconcileReport {
         }
         Ok(())
     }
+}
+
+/// Typed `evidence` object of `POST /v1/orders/{id}/sync` (a_server M27/M29
+/// additive). The raw JSON stays in [`Order::extra`]; this type is a strict
+/// read-only view over `extra["evidence"]`.
+#[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
+pub struct SyncEvidence {
+    /// Recovery candidates for a manual-review (NMR) order; `[]` when none.
+    /// Missing → empty; explicit `null` or wrong type → decode error.
+    #[serde(default)]
+    pub recovery_candidates: Vec<RecoveryCandidate>,
+    /// Unknown evidence fields.
+    #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
+    pub extra: Value,
+}
+
+/// One recovery candidate from a `sync_order` receipt `evidence`
+/// (a_server M29 §3 shape).
+#[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
+pub struct RecoveryCandidate {
+    /// Broker contract id (required).
+    pub contract_id: String,
+    /// Candidate price, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price: Option<f64>,
+    /// Candidate quantity, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<f64>,
+    /// Broker trade id (required).
+    pub trade_id: String,
+    /// Broker trade date `YYYY-MM-DD` (required).
+    pub trade_date: String,
+    /// Broker trade time `HH:MM:SS` (required).
+    pub trade_time: String,
+    /// Unknown candidate fields.
+    #[serde(default, flatten, skip_serializing_if = "Value::is_null")]
+    pub extra: Value,
 }
 
 /// Request body for `POST /v1/orders`.

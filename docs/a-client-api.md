@@ -613,6 +613,7 @@ assert!(live.live_write_gate_open());
 | `fills[]` | `Order.extra["fills"]`（`Order::fills()` → `Vec<OrderFill>`） | 缺省 → 空（契约空成交时省略，不伪造）；`null`/非数组 → 错误；每项必须有 `seq:u64`/`price:f64`/`quantity:f64`/`filled_at_ms:u64`，`seq >= 1` 且严格递增（重复/乱序 → 错误），`price`/`quantity` 有限且 `> 0`；非法项不静默跳过 |
 | `filled_quantity` | `Order.filled_quantity` | `Some(q)` 须有限非负；空 fills 时须 `Some(0.0)` 或缺失，非空 fills 时缺失 → 错误；非空时与 `Σfills.quantity` 在 `max(1e-6, 1e-9·max(|sum|,|q|))` 内一致 |
 | `fill_price` | `Order.fill_price` | 空 fills 时须为 `None`；非空 fills 时须 `Some(p)` 有限 `> 0`，与加权均价 `Σ(price·qty)/Σqty` 在 `1e-6·max(1,|p|)` 内一致 |
+| `evidence`（M16/a_server M27–M29 additive） | `Order.extra["evidence"]`（`Order::sync_evidence()` / `Order::recovery_candidates()`） | 缺失/`null` → `None`（旧 payload 兼容）；存在则必须严格解析为 `SyncEvidence`（`recovery_candidates: Vec<RecoveryCandidate>` + `extra`），畸形（非对象、`recovery_candidates` 非数组/`null`、候选缺 `contract_id`/`trade_id`/`trade_date`/`trade_time` 或类型错）→ `Error::Decode`（即使调用方不读 evidence 也 fail-closed；仅 1 次 HTTP、不重试） |
 
 - `OrderFill` 是既有 `RestingMockFill` 的类型别名（`{seq, price, quantity, filled_at_ms}`），不重复定义。
 - 状态语义：live wire `Filled` → `OrderStatusSemantic::Working`/`OrderState::Working`（非终态）；
@@ -621,6 +622,18 @@ assert!(live.live_write_gate_open());
 - 重复 sync 同一映射到服务端累计值：每次重新解析，客户端不在本地累加 `fills()` 或 `filled_quantity`。
 - 调用方用 `is_final()` / `state()` / `status_semantic_kind()` / `filled_quantity_value()` /
   `remaining_quantity(ordered)` / `filled_delta(previous)` / `fills()` / `fill_price`。
+- **`evidence.recovery_candidates` typed 视图（M16，a_server M27/M29 additive；不改 `Order` 布局）**：
+  - `SyncEvidence { recovery_candidates: Vec<RecoveryCandidate>, extra: Value }`
+    （`recovery_candidates` 缺失 → 空；显式 `null`/类型错 → `Decode`；`extra` flatten skip null）。
+  - `RecoveryCandidate { contract_id: String, price: Option<f64>, quantity: Option<f64>,
+    trade_id: String, trade_date: String, trade_time: String, extra: Value }`；
+    `price`/`quantity` 缺失或 `null` → `None`（类型错 → `Decode`）；`contract_id`/`trade_id`/
+    `trade_date`/`trade_time` 必填字符串；未知键保留在候选 `extra`。
+  - `Order::sync_evidence() -> Result<Option<SyncEvidence>>`：`extra["evidence"]` 缺失或 `null`
+    → `Ok(None)`；存在 → 严格解析，畸形 → `Error::Decode`（`source` 含 `invalid sync receipt: malformed evidence`）。
+  - `Order::recovery_candidates() -> Result<Vec<RecoveryCandidate>>`：`None` → 空；畸形向上传播 `Decode`。
+  - `AClient::sync_order` 回执校验包含 evidence 解析：畸形 evidence 回执整单 `Decode`、仅 1 次 HTTP；
+    旧 payload（无 `evidence`）行为与 M14 33 tests 不变。`evidence` 仍在 `Order.extra`（不提升为字段）。
 
 **错误映射**（保留 `Error::Api{code,message,detail,status}` / `Error::Http` 原文；`ErrorClass` 沿用 M12）：
 
@@ -645,14 +658,47 @@ assert!(live.live_write_gate_open());
   前后空白、URL 编码、时间戳、`YYYYMMDD` 均拒），且为真实公历日期（月 1..=12，日不超过当月天数，
   闰年 `%4==0 && (%100!=0 || %400==0)`，年份 `0001..=9999`）；非法 → `Error::InvalidRequest`
   （消息含 `invalid day` 与 `YYYY-MM-DD`）。不引入 `chrono` 等新依赖。
-- **响应校验**：`ReconcileReport { day: Option<String>, ok: Option<bool>, diffs: Option<Vec<ReconcileDiff>>, extra }`；
+- **响应校验**：`ReconcileReport { day: Option<String>, ok: Option<bool>, diffs: Option<Vec<ReconcileDiff>>, evidence: Option<ReconcileEvidence>, extra }`；
   `ReconcileDiff { kind: String, symbol: String, local: f64, account: f64, extra }`（四项必填，缺失/类型错 → `Decode`）。
   `report.day` 若为 `Some(d)` 必须等于请求 `day`（不一致 → `Decode`）；`local`/`account` 非有限 → `Decode`；
   report 与 diff 的未知字段分别保留在各自 `extra`。未知 `kind` 保留原始字符串，不丢弃/不改名。
-- **`is_ok()` 语义（fail-closed）**：仅当 `ok == Some(true)` **且** `diffs == Some([])` 时为 `true`；
+  report 的 `evidence` 缺失/`null` → `None`（旧 M18 payload 兼容）；存在则必须为对象，字段类型错
+  （字符串/浮点/负 `snapshot_captured_at_ms`/负计数/非数组 `sources_used`/非对象）→ `Decode`（fail-closed）；
+  `snapshot_age_ms = -1` 合法解析为 `Some(-1)`（非 `Decode`），由派生 `verified` 判 false。
+- **`is_ok()` 语义（fail-closed，保持旧语义不变）**：仅当 `ok == Some(true)` **且** `diffs == Some([])` 时为 `true`；
   `ok` 缺失/`null`/`false`、`ok=true` 但 `diffs` 缺失/非空 → 一律 `false`。`diffs()` 返回切片，`None` → 空切片。
 - `ReconcileDiffKind`：`PositionQuantity`（`position_quantity`）、`CashChange`（`cash_change`）、
-  `Turnover`（`turnover`）+ `parse(&str) -> Option<Self>` / `as_str()`。
+  `Turnover`（`turnover`）、`BrokerActivityUnrecorded`（`broker_activity_unrecorded`）、
+  `LocalFillUnmatched`（`local_fill_unmatched`）、`AccountCoverageMissing`（`account_coverage_missing`）、
+  `SnapshotStale`（`snapshot_stale`）+ `parse(&str) -> Option<Self>` / `as_str()`（精确 snake_case；未知 → `None`，原始 `kind` 保留在 `ReconcileDiff.kind`）。
+
+#### Reconcile `evidence` typed + 派生 `verified`（M16，a_server M27；109 定稿）
+
+- **wire `evidence`（M27 additive）**：`ReconcileEvidence`（`Debug, Clone, Deserialize, PartialEq, Serialize`）：
+  `snapshot_captured_at_ms: Option<u64>`、`snapshot_age_ms: Option<i64>`、`positions_available: Option<bool>`、
+  `orders_available: Option<bool>`、`trades_available: Option<bool>`、`transactions_day_count: Option<u64>`、
+  `trades_day_count: Option<u64>`、`positions_today_qty_available: Option<bool>`、
+  `sources_used: Vec<String>`（缺失 → 空；未知取值如 `future_source` 原样保留、不置 false）、
+  `extra: Value`（未知键原样保留；已知字段不重复进 `extra`）。逐字段 `#[serde(default)]` +
+  `skip_serializing_if = "Option::is_none"`。
+- **`verified` 是客户端派生（非 wire 字段；wire 伪造 `verified: true` 只留在 `report.extra`、不影响判定）**：
+  `verified() == true` 当且仅当：
+  `ok == Some(true)` **且** `diffs == Some([])`（缺失/非空/含未知 kind → false）**且** `evidence` 存在
+  **且** 四个 `*_available == Some(true)` **且** `snapshot_captured_at_ms == Some(c), c > 0`
+  **且** `snapshot_age_ms == Some(a), a >= 0, a <= max_snapshot_age_ms`。缺一即 `false`（旧 payload/缺失/`null`/`{}` → false）。
+- **阈值单一来源**：`pub const DEFAULT_RECONCILE_MAX_SNAPSHOT_AGE_MS: u64 = 300_000;`（对应 a_server
+  `query.reconcile_max_snapshot_age_ms` 默认值）。`verified()` 用默认阈值；调用方可配置
+  `verified_with_max_snapshot_age_ms(max)`（`300_000` 通过、`300_001` 失败；自定义 `1000` 时 `1000` 通过、`1001` 失败）。
+- **`is_authoritative_ok()` / `is_authoritative_ok_with_max_snapshot_age_ms(max)`**：仅 `verified` 为 `true` 时放行；
+  建议调用方改用权威判定替代旧 `is_ok()`（旧 `is_ok()` 语义完全不变，仅看 `ok` + `diffs`）。
+- **`reconcile_checked=false` 的 `exit!=0` + 告警属调用方/prewindow 层**（不在 typed 层实现）。
+- `src/lib.rs` 在 `client-a` 下重导出 `ReconcileEvidence`、`DEFAULT_RECONCILE_MAX_SNAPSHOT_AGE_MS`、
+  `SyncEvidence`、`RecoveryCandidate`。
+
+| a_server 里程碑 | wire 变更 | broker_client typed |
+|---|---|---|
+| M27 | `GET /v1/reconcile` additive `evidence`；`diffs[].kind` 新增 4 种；sync `evidence.recovery_candidates` | `ReconcileEvidence`、`ReconcileDiffKind` 新变体、`ReconcileReport::{verified, is_authoritative_ok}`、`SyncEvidence`/`RecoveryCandidate`、`Order::sync_evidence`/`recovery_candidates` |
+| M28/M29 | NMR sync 候选形状冻结（`contract_id`/`price`/`quantity`/`trade_id`/`trade_date`/`trade_time`；无候选 `[]`） | `RecoveryCandidate` 必填/可选字段与 `extra`；畸形 → `Decode` |
 - **错误映射**：400 `invalid_day` → `Validation`；409 `screen_locked` → `Error::Api{code: "screen_locked",
   status: Some(409)}`（`class()` 沿用 M12 状态回退为 `IdempotencyConflict`，**消费方按 `code` 判断锁屏**，不改
   `error.rs`）；503 `account_read_empty` → `ServerError`；401 → `Authentication`；500 → `ServerError`。
