@@ -1,7 +1,7 @@
 # M13-3（broker_client 侧）A 股订单状态映射与 `is_final`
 
 > **SUPERSEDED（历史设计记录，2026-12-31 M20 标注）**：M10（2026-12-23）设计记录原文（保留供追溯，不删改）；后续 M14 已新增 typed `OrderStatusSemantic` / `Order::status_semantic_kind` 等。当前接口以 [`a-client-api.md`](a-client-api.md) 为准；索引见 [`docs/index.md`](index.md)。
-> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；历史设计记录，未改写原文）
+> last_verified: 2026-12-31（代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；历史设计记录，未改写原文）
 >
 > 里程碑：M10（broker_client）｜ 决策依据：D172 第 6 条（服务端/协议 additive 暴露
 > `is_final`/显式映射并保持旧字段兼容；`broker_client`/消费方统一映射）

@@ -1,6 +1,6 @@
 # FtClient ↔ stock_broker_ft_server 端点契约（v1，2026-12-17 定稿）
 
-> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M20 核对）
+> last_verified: 2026-12-31（代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；本轮 M20 核对）
 > 文档索引见 [`docs/index.md`](index.md)。
 >
 > 状态：**本仓事实源（FT HTTP JSON v1）**，与 `stock_broker_ft_server/docs/m8-draft.md`（Q-stock_broker_ft_server-006=A）

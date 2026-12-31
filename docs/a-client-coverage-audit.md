@@ -1,7 +1,7 @@
 # A 股客户端覆盖审计（AClient ↔ stock_broker_a_server）
 
 > **SUPERSEDED（历史审计快照，2026-12-31 M20 标注）**：2026-12-11 只读审计原文（所列缺口已由 M3 等后续里程碑补齐；保留供追溯，不删改）。当前 A 客户端权威文档见 [`a-client-api.md`](a-client-api.md) 与 [`docs/index.md`](index.md)。
-> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；历史快照，未改写原文）
+> last_verified: 2026-12-31（代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；历史快照，未改写原文）
 >
 > 日期：2026-12-11　作者：plan@broker_client　性质：只读审计（未连真实服务、未下单、未部署）
 > 事实基准：`stock_broker_a_server/docs/api.md`（2026-12-11 读）+ server 源码

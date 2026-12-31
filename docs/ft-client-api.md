@@ -1,6 +1,6 @@
 # FtClient 非凸仿真盘 API
 
-> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M20 核对）
+> last_verified: 2026-12-31（代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；本轮 M20 核对）
 > 文档索引见 [`docs/index.md`](index.md)。
 
 M5 实现了 [v1 契约](ft-client-contract.md) 的客户端（`client-ft`）。

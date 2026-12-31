@@ -1,6 +1,6 @@
 # HTTP / WebSocket API
 
-> last_verified: 2027-01-01（canonical HEAD `66c33c5`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M21 核对）
+> last_verified: 2027-01-01（代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；本轮 M21 核对）
 > 文档索引见 [`docs/index.md`](index.md)。
 
 所有需要鉴权的接口通过请求头传递：

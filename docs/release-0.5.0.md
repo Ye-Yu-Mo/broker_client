@@ -1,6 +1,6 @@
 # broker_client 0.5.0 发布 Runbook / Checklist
 
-> last_verified: 2026-12-31（canonical HEAD `ec622fa`；校验：`git rev-parse HEAD` + `PLAN.md` 状态；本轮 M20 核对）
+> last_verified: 2026-12-31（代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；本轮 M20 核对）
 > 文档索引见 [`docs/index.md`](index.md)。
 >
 > 生成：2026-12-22（plan@broker_client，22:43–22:55 CST 实测）　更新：2026-12-31（M18 docs-only 收口；plan@broker_client）
