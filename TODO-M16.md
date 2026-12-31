@@ -1,6 +1,7 @@
 ---
+sha: 6b360c114bc173fe219cb6a765ac4c317b9c367d
 tdd: true
-status: todo_ready
+status: accepted
 ---
 
 # TODO-M16: A 股 `reconcile` / `sync_order` 证据 typed 对齐 a_server M27–M29（T3；additive）
@@ -158,14 +159,14 @@ verified := ok == Some(true)
 
 ## 验收标准
 
-- [ ] `ReconcileReport` 新增 typed `evidence`（全部字段 + `extra`）与新 diff kinds；未知 kind 原样保留不丢；M14 既有 kinds/字段/`is_ok()` 语义不变
-- [ ] 派生 `verified` 严格按 §0.2：恰好 `300_000ms` 通过、`300_001ms` 失败、负值/缺失失败、`ok=true`+diffs 非空/缺失 false、未知 kind false、旧 payload/缺 evidence null false、类型不符 fail-closed（Decode）
-- [ ] `is_authoritative_ok()` 仅 `verified==true` 放行；带参可配置阈值 API 正确；`DEFAULT_RECONCILE_MAX_SNAPSHOT_AGE_MS==300_000` 单一定义
-- [ ] `sync_order` 回执 `evidence`/`recovery_candidates` typed 视图（`Option` + fail-closed）；旧 payload 解析与 M14 33 tests 不回归；畸形 evidence → `Decode`；`Order` 字段/`extra` 布局不变
-- [ ] 测试覆盖 main@broker 109 定稿要求的全部用例（五种/已知 kind 各一例 + unknown 一例 + 旧 payload 不回归 + sync 候选）；真实 wiremock，`tests/a_reconcile_coverage.rs` 自动发现且未改 Cargo.toml
-- [ ] `cargo test --locked --test a_reconcile_coverage`、`cargo test --locked --all-features`、`cargo test --locked` 全绿；`cargo +1.89.0 clippy ... -D warnings` exit 0；`cargo fmt -p broker_client -- --check` exit 0
-- [ ] `docs/a-client-api.md` 已更新；版本仍 0.5.0，未改 CHANGELOG/Cargo.toml/Cargo.lock/他仓/服务端；`scope_check` PASS；未 tag/push/publish/部署
-- [ ] 证据含用例名 + 真实 rc + 关键 diff 摘要，交 plan 汇总报 main@broker（item 109，转 risk-main）
+- [x] `ReconcileReport` 新增 typed `evidence`（全部字段 + `extra`）与新 diff kinds；未知 kind 原样保留不丢；M14 既有 kinds/字段/`is_ok()` 语义不变
+- [x] 派生 `verified` 严格按 §0.2：恰好 `300_000ms` 通过、`300_001ms` 失败、负值/缺失失败、`ok=true`+diffs 非空/缺失 false、未知 kind false、旧 payload/缺 evidence null false、类型不符 fail-closed（Decode）
+- [x] `is_authoritative_ok()` 仅 `verified==true` 放行；带参可配置阈值 API 正确；`DEFAULT_RECONCILE_MAX_SNAPSHOT_AGE_MS==300_000` 单一定义
+- [x] `sync_order` 回执 `evidence`/`recovery_candidates` typed 视图（`Option` + fail-closed）；旧 payload 解析与 M14 33 tests 不回归；畸形 evidence → `Decode`；`Order` 字段/`extra` 布局不变
+- [x] 测试覆盖 main@broker 109 定稿要求的全部用例（五种/已知 kind 各一例 + unknown 一例 + 旧 payload 不回归 + sync 候选）；真实 wiremock，`tests/a_reconcile_coverage.rs` 自动发现且未改 Cargo.toml
+- [x] `cargo test --locked --test a_reconcile_coverage`、`cargo test --locked --all-features`、`cargo test --locked` 全绿；`cargo +1.89.0 clippy ... -D warnings` exit 0；`cargo fmt -p broker_client -- --check` exit 0
+- [x] `docs/a-client-api.md` 已更新；版本仍 0.5.0，未改 CHANGELOG/Cargo.toml/Cargo.lock/他仓/服务端；`scope_check` PASS；未 tag/push/publish/部署
+- [x] 证据含用例名 + 真实 rc + 关键 diff 摘要，交 plan 汇总报 main@broker（item 109，转 risk-main）
 
 ## 4. 证据命令（`evidence_run(M16)`）
 
@@ -189,3 +190,10 @@ git diff --stat HEAD
 - 流程：plan 写 PLAN/TODO → `commit_request` → main@broker 批准 → commit（plan docs）→ `test` red lane（冻结测试 hash）→
   `todo` green（`red_reviewed=true`）→ `test` verify → plan `milestone_accept` → `commit_request` → main@broker 批准 → commit（不 push）→ main 合并。
 - 证据（用例名 + 真实 rc + 关键 diff）留 item 109 并发 risk-main（经 main@broker）。
+
+## 验收记录
+
+- 2026-12-31T07:57:01.993Z **通过** by plan — head 6b360c11 (dirty)
+  - 依据: LOCK=/Users/jasxu/Documents/trade_system/.workflow/runtime/tmp/build.lock; until mkdir "$LOCK" 2>/dev/null; do sleep 30; done; echo "pid=$$" | tee "$LOCK/pid" >/dev/null; trap 'rm -rf "$LOCK"' EXIT; CARGO_TARGET_DIR=/Users/jasxu/Documents/trade_system/target cargo test --locked --all-features (exit 0)
+  - 说明: plan 验收 M16（T3；Linus【品味评分】🟢 好品味 / 【致命问题】无 / 【改进方向】无阻断：单一定义 DEFAULT_RECONCILE_MAX_SNAPSHOT_AGE_MS=300_000，verified 规则严格按 109 定稿 fail-closed，is_ok() 原样，evidence 留在 extra），接受 Q-broker_client-M16-001=A 的 1 处冻结测试字面量修正（tests/a_reconcile_coverage.rs:1208 json!(2026_12_31)→json!(20261231)，新 sha256 2b0b522f…，verify spawn 已用 handoff_note 重锁）。证据 E1 red exit101 → E8–E13 green 全 rc0（专项 23/23、all-features、默认、clippy +1.89.0 -D warnings、fmt）→ E14–E18 verify（test 独立复验全 rc0：E14 23 passed；E15/E18 all-features；E16 默认；E17 clippy +1.89.0）。scope_check PASS（4 文件，仅影响文件；Cargo.toml/Cargo.lock/版本/CHANGELOG/他仓未改）；未网络/未真钱/未部署/未 push。
+
