@@ -1,11 +1,13 @@
 ---
+sha: e309415078f1c04b42c3d5349207245c5734f1ed
 tdd: false
-status: todo_ready
+status: accepted
 ---
 
 # TODO-M23: 收口状态行与文档索引口径对齐（audit FAIL-1/FAIL-2；docs-only）
 
-> 对应 PLAN：`PLAN.md` §5/§6 M23　状态：**todo_ready（docs-only，无 TDD lane；plan 直接 commit_request → broker-main 批准 → commit，不 push）**
+> 对应 PLAN：`PLAN.md` §5/§6 M23　状态：**已验收/已提交**（docs-only；主提交 `e309415`；approval `ap-myc6vkbp-953dfb`；`evidence_run` E1–E3 全 exit 0；main 验收 2026-12-31T23:23:06Z（force，3 evidence）；Linus 🟢；详见 §收口记录）
+> 流程（docs-only，已完成）：无 TDD lane；plan 直接 commit_request → broker-main 批准 → commit（不 push）→ main 验收
 > 程序阶段：P1　事实基准：2027-01-01 canonical `9351726`（`release/v0.4.1`；crate 0.5.0 已发布，M1–M14/M16–M22 已验收/已提交，M15 planned-blocked）
 > 决策依据：收口抽检（console-main draw `20261231T231529Z-a3fd5c`；HEAD `9351726` clean；branch `release/v0.4.1`）2 项低影响 docs-only FAIL（Proxy 转 broker-main）：
 > - **FAIL-1**：`TODO-M21.md:9` 与 `TODO-M22.md:9` 正文状态行仍「todo_ready（TDD：test red → …）/（docs-only…）」，而 frontmatter `status: accepted`、PLAN §6 已记已验收/已提交（M21 lane `6db2e19` → merge `9f31c1a`、approval `ap-mybwirhe-d9a871`；M22 `1e43184` + README `fef31eb`、approval `ap-mybv51gl-faeb38`；`TODO-M21.md` §收口记录自述已验收/已提交与 :9 矛盾）。
@@ -42,11 +44,11 @@ M21（第二波代码自查 P1 修复，代码）与 M22（`last_verified` 去 H
 
 ## 验收标准
 
-- [ ] `TODO-M21.md:9` 与 `TODO-M22.md:9` 正文状态为「已验收/已提交」，含受验/merge sha 与 approval；TDD/流程描述移至下一行；与 frontmatter `status: accepted`、PLAN §6 三处一致
-- [ ] `docs/index.md:8` 为「最新收口记录：`TODO-M22.md`（docs-only）/ `TODO-M21.md`（代码）；`TODO-M20.md` 及之前为历史归档」；`:25`/`:26` 及相邻行按事实指向 M21/M22 最新收口记录，历史内容保留不删
-- [ ] `PLAN.md` 有 M23 行与 §6；`docs/index.md` 索引表有 TODO-M23 行
-- [ ] `git diff --check` exit 0；`scope_check(repo=broker_client, milestone=M23)` PASS；仅 docs/PLAN/TODO 文件改动；未改 src/tests/Cargo/版本/冻结 evidence/handoff；未 push/部署
-- [ ] commit_request（milestone M23）→ broker-main 批准 → commit（不 push）→ 回执一行 commit sha 给 broker-main；main 验收后收口回填
+- [x] `TODO-M21.md:9` 与 `TODO-M22.md:9` 正文状态为「已验收/已提交」，含受验/merge sha 与 approval；TDD/流程描述移至下一行；与 frontmatter `status: accepted`、PLAN §6 三处一致
+- [x] `docs/index.md:8` 为「最新收口记录：`TODO-M22.md`（docs-only）/ `TODO-M21.md`（代码）；`TODO-M20.md` 及之前为历史归档」；`:25`/`:26` 及相邻行按事实指向 M21/M22 最新收口记录，历史内容保留不删
+- [x] `PLAN.md` 有 M23 行与 §6；`docs/index.md` 索引表有 TODO-M23 行
+- [x] `git diff --check` exit 0；`scope_check(repo=broker_client, milestone=M23)` PASS；仅 docs/PLAN/TODO 文件改动；未改 src/tests/Cargo/版本/冻结 evidence/handoff；未 push/部署
+- [x] commit_request（milestone M23）→ broker-main 批准 → commit（不 push）→ 回执一行 commit sha 给 broker-main；main 验收后收口回填
 
 ## 2. 证据命令
 
@@ -67,3 +69,22 @@ git diff --stat
 ## 3. 兼容性与回滚
 
 - 纯文档；不改变任何接口/行为；回滚 = revert 本 M 提交（含收口回填提交）。
+
+## 验收记录
+
+- 2026-12-31T23:23:06.428Z **通过** by main — head e3094150 (dirty) (force)
+  - 依据: git status --short && git diff --stat && grep -n '^version' Cargo.toml (exit 0)
+  - 说明: docs-only M23（audit draw a3fd5c FAIL-1/FAIL-2，item 395）：主提交 e309415078f1c04b42c3d5349207245c5734f1ed（6 files：TODO-M21/TODO-M22 正文状态改已验收/已提交+受验/merge sha+approval、docs/index 最新收口记录改 M22/M21 并把 M20 及之前归历史归档、PLAN M23、evidence M23）；scope_check PASS，E1–E3 exit0；§6.15 合规（Edit/Write）；Linus 🟢 好品味；致命问题 无；改进方向：状态口径以 frontmatter+PLAN 工具为真源、正文同步。 注意：最新证据之后工作区又发生了变化，建议重新跑 evidence_run。
+  - force: true（跳过状态/证据检查；原因见说明）
+
+## 收口记录（2027-01-01，plan@broker_client）
+
+- **结论**：M23 已验收 / 已提交（docs-only；不部署、不 push、不接真钱）；仅 docs/PLAN/TODO/机器 evidence 改动；未改 `src/**`/`tests/**`/`Cargo.*`/版本/CHANGELOG/冻结 `docs/milestones/**/handoff.md`/手写 evidence；未跑 `cargo`。
+- **提交**：`e309415078f1c04b42c3d5349207245c5734f1ed`（6 files：`PLAN.md` M23 行/§6、`TODO-M23.md`、`TODO-M21.md:9`、`TODO-M22.md:9`、`docs/index.md`、`docs/evidence/M23.jsonl`；approval `ap-myc6vkbp-953dfb`）。收口回填为独立 docs commit（本文件 §验收记录/§收口记录、PLAN M23 行/§6 状态、docs/index M23 行状态）。
+- **修复回执**：
+  - **FAIL-1**：`TODO-M21.md:9` 正文状态改「已验收/已提交」（lane `6db2e19` → merge `9f31c1a`；approval `ap-mybwirhe-d9a871`；TDD red E1 → green E2–E7 → verify E8–E16 全 rc=0）；`TODO-M22.md:9` 同（`1e43184` + README `fef31eb`；approval `ap-mybv51gl-faeb38`；plan accept force）；TDD/流程描述移至下一行 `> 流程（…，已完成）：…`；正文/frontmatter/PLAN §6 三处一致。
+  - **FAIL-2**：`docs/index.md:8` 历史归档口径改「最新收口记录：TODO-M22.md（docs-only）/ TODO-M21.md（代码）；TODO-M20.md 及之前为历史归档」（SUPERSEDED 说明与历史内容保留不删）；`:25` 改「最新已验收里程碑记录（M21 代码 / M22 docs-only）」（M19/M20 保留为历史指针）；`:26` 改「最新文档收口记录（M22 docs-only；M21 代码）」（M20 保留为历史指针）；顺带修正 `:27`/`:28`（「现行 TODO」→「最新收口 TODO」+ approval）、补 `TODO-M23.md` 行、`:35` 补 `milestones/M21/handoff.md`、`:36` 证据日志范围改 `M1..M21`（注明 M22 docs-only 无 evidence 文件）、`:12` 核对日期图例改 `2027-01-01`。
+  - **收口时点补充**：M23 验收后自身成为最新已收口里程碑，按同一事实口径将 `docs/index.md` `:8`/`:25`/`:26` 的首项补为 `TODO-M23.md`（M23 docs-only；M22/M21/M20 口径与历史指针保留），避免刚修完的「最新」口径立刻再次过时；`docs/index.md` `:17`/`:18` 末更说明补 M23。
+- **证据**：`evidence_run(M23)` E1（grep 文本断言）exit 0、E2（`git diff --check`）exit 0、E3（`git diff --stat` 仅 docs + 版本 0.5.0）exit 0；收口 docs commit 前再次 `evidence_run` 复验（见 `docs/evidence/M23.jsonl`）。`scope_check(repo=broker_client, milestone=M23, as_role=plan)` PASS。
+- **验收**：main@broker `milestone_claim`→`milestone_complete`→`milestone_accept(force=true)`（3 evidence；受验 SHA `e309415078f1c04b42c3d5349207245c5734f1ed`；2026-12-31T23:23:06Z）；Linus 视角：品味 🟢（把「正文状态行与机器状态各写一份」的漂移收敛为「frontmatter+PLAN 工具为真源、正文同步」）；致命问题 无；改进方向：后续收口回填同步改正文状态行；大文件拆分另立小 M；M22 docs-only 无 evidence（非缺证）。
+- **回执**：已随收口 commit 报 broker-main（转 Proxy / console-main audit draw `20261231T231529Z-a3fd5c`）；不 push。
