@@ -1,6 +1,7 @@
 ---
+sha: 142cc76a5bb0433a72ca2d2c70aaed63f3834605
 tdd: true
-status: todo_ready
+status: accepted
 ---
 
 # TODO-M21: 第二波代码自查 P1 最小修复（BC-1/BC-2/BC-3/BC-5/BC-6/BC-7；broker_client）
@@ -169,16 +170,16 @@ status: todo_ready
 
 ## 验收标准
 
-- [ ] BC-1：`Cached.cached_at` 与 `AEvent::QueryCacheHit.cached_at` 同时接受 JSON number（u64/i64，归一十进制字符串）与 string（原样，含 ISO）；`null`/缺失 → `None`；字段类型仍 `Option<String>`；`live_account_view().as_of` 与统一 `Account.cached_at` 数值样本非 None；真实 a_server 样本回归用例通过
-- [ ] BC-2 A：WS connect 用 `config.timeout` 超时返回 `Error::Timeout`（handshake 不回包不会挂死）；event_stream 在 handshake 挂起时发 `_connect_error` 并按 `ws_max_reconnect_attempts` 发 `_stream_terminated`；健康连接每 15s 发 text `"ping"`、pong 帧不转发且重置读空闲；30s 无任何帧发 `Unknown{type_name:"_idle_timeout"}` 并重连；既有事件名/类型/顺序不变
-- [ ] BC-2 TW：WS connect 超时返回 `Error::Timeout`；读空闲 90s 发 `Unknown{type_name:"_idle_timeout"}` 并重连（heartbeat/welcome 帧重置空闲）；resubscribe 与既有事件名/类型不变
-- [ ] BC-3：A/TW WS token 头按 `ClientConfig.auth_method` 发送（Bearer → `authorization: Bearer t`；XAuthToken → `x-auth-token: t` 且无 `authorization`）；HTTP 行为不变；TW 文档注明服务端只认 Bearer
-- [ ] BC-5：`HttpClient::new`/`single_hop` 均使用 `redirect::Policy::none()` + `retry::never()`（编译通过 + 代码审阅）；h1 无响应单次连接护栏用例与既有 POST/DELETE 不重试用例全绿；验收记录如实说明 h2-only 无法离线 red
-- [ ] BC-6：A live `submit_order`/`cancel_order`/`replace_order` 遇 307/308 不跟随、返回 `Error::Http`、目标 0 请求；GET 亦不跟随（统一 single-hop）；既有 resting/sync 不重定向回归全绿
-- [ ] BC-7：live `submit_order` 非法 coid/symbol/price(NaN/Inf/≤0)/quantity(≤0) 零 HTTP 拒绝；`ReplaceRequest::validate` 拒绝非有限/≤0 的 `new_price`/`new_quantity`；合法请求体与既有测试不变
-- [ ] 定向 `cargo test --locked --all-features --test m21_p1_fixes`、全量 `cargo test --locked --all-features`、默认 `cargo test --locked`、`cargo +1.89.0 clippy --locked --all-targets --all-features -- -D warnings`、`cargo fmt -p broker_client -- --check` 全绿（真实 rc；持 build.lock；touch lane 源防共享 target 串）
-- [ ] 版本仍 0.5.0；未改 Cargo.toml/Cargo.lock/CHANGELOG/他仓/服务端；未 push/tag/publish/部署；`scope_check` PASS
-- [ ] 证据含用例名 + 真实 rc + 关键 diff 摘要；P1 回执逐条含编号/severity/文件:行/失败场景/复核结论/commit sha+TDD 证据/是否影响现网与已发结论
+- [x] BC-1：`Cached.cached_at` 与 `AEvent::QueryCacheHit.cached_at` 同时接受 JSON number（u64/i64，归一十进制字符串）与 string（原样，含 ISO）；`null`/缺失 → `None`；字段类型仍 `Option<String>`；`live_account_view().as_of` 与统一 `Account.cached_at` 数值样本非 None；真实 a_server 样本回归用例通过
+- [x] BC-2 A：WS connect 用 `config.timeout` 超时返回 `Error::Timeout`（handshake 不回包不会挂死）；event_stream 在 handshake 挂起时发 `_connect_error` 并按 `ws_max_reconnect_attempts` 发 `_stream_terminated`；健康连接每 15s 发 text `"ping"`、pong 帧不转发且重置读空闲；30s 无任何帧发 `Unknown{type_name:"_idle_timeout"}` 并重连；既有事件名/类型/顺序不变
+- [x] BC-2 TW：WS connect 超时返回 `Error::Timeout`；读空闲 90s 发 `Unknown{type_name:"_idle_timeout"}` 并重连（heartbeat/welcome 帧重置空闲）；resubscribe 与既有事件名/类型不变
+- [x] BC-3：A/TW WS token 头按 `ClientConfig.auth_method` 发送（Bearer → `authorization: Bearer t`；XAuthToken → `x-auth-token: t` 且无 `authorization`）；HTTP 行为不变；TW 文档注明服务端只认 Bearer
+- [x] BC-5：`HttpClient::new`/`single_hop` 均使用 `redirect::Policy::none()` + `retry::never()`（编译通过 + 代码审阅）；h1 无响应单次连接护栏用例与既有 POST/DELETE 不重试用例全绿；验收记录如实说明 h2-only 无法离线 red
+- [x] BC-6：A live `submit_order`/`cancel_order`/`replace_order` 遇 307/308 不跟随、返回 `Error::Http`、目标 0 请求；GET 亦不跟随（统一 single-hop）；既有 resting/sync 不重定向回归全绿
+- [x] BC-7：live `submit_order` 非法 coid/symbol/price(NaN/Inf/≤0)/quantity(≤0) 零 HTTP 拒绝；`ReplaceRequest::validate` 拒绝非有限/≤0 的 `new_price`/`new_quantity`；合法请求体与既有测试不变
+- [x] 定向 `cargo test --locked --all-features --test m21_p1_fixes`、全量 `cargo test --locked --all-features`、默认 `cargo test --locked`、`cargo +1.89.0 clippy --locked --all-targets --all-features -- -D warnings`、`cargo fmt -p broker_client -- --check` 全绿（真实 rc；持 build.lock；touch lane 源防共享 target 串）
+- [x] 版本仍 0.5.0；未改 Cargo.toml/Cargo.lock/CHANGELOG/他仓/服务端；未 push/tag/publish/部署；`scope_check` PASS
+- [x] 证据含用例名 + 真实 rc + 关键 diff 摘要；P1 回执逐条含编号/severity/文件:行/失败场景/复核结论/commit sha+TDD 证据/是否影响现网与已发结论
 
 ## 2. 证据命令（`evidence_run(M21)`）
 
@@ -202,3 +203,10 @@ git diff --stat HEAD
 
 - 流程：plan 写 PLAN/TODO-M21 + docs → `commit_request` → broker-main 批准 → commit（plan docs）→ `test` red lane（冻结 `tests/m21_p1_fixes.rs` + `src/client/{a,tw}/ws_test.rs` hash）→ plan 审 red → `todo` green（`red_reviewed=true`；在 ws.rs 接入 `#[cfg(test)] #[path = "ws_test.rs"] mod ws_test;`）→ `test` verify → plan `milestone_accept` → `commit_request` → broker-main 批准 → commit（不 push）→ lane merge/release（由 main/plan 按流程）→ 收口回填。
 - 回执：一行一条 P1（BC-1/BC-2/BC-3/BC-5/BC-6/BC-7）：编号 / severity / 文件:行 / 失败场景 / 复核结论 / 修复 commit sha + TDD 证据 / 影响面（含 0.5.0 已发影响与现网是否触发）。
+
+## 验收记录
+
+- 2026-12-31T18:32:26.545Z **通过** by plan — head 142cc76a (dirty)
+  - 依据: LOCK=/Users/jasxu/Documents/trade_system/.workflow/runtime/tmp/build.lock; got=0; for i in $(seq 1 60); do if mkdir "$LOCK" 2>/dev/null; then got=1; break; fi; sleep 5; done; [ "$got" = 1 ] || { echo LOCK_TIMEOUT; exit 97; }; trap 'rmdir /Users/jasxu/Documents/trade_system/.workflow/runtime/tmp/build.lock 2>/dev/null' EXIT; df -h /System/Volumes/Data | tail -1; touch src/client/a/types.rs src/client/a/mod.rs src/client/a/ws.rs src/client/tw/ws.rs src/http.rs src/client/a/ws_test.rs src/client/tw/ws_test.rs tests/m21_p1_fixes.rs; CARGO_TARGET_DIR=/Users/jasxu/Documents/trade_system/target cargo test --locked --all-features --lib -- ws_test (exit 0)
+  - 说明: plan 验收 M21（P1 BC-1/2/3/5/6/7）：verify E8–E16（test@broker_client/M21）全绿——E8 定向 m21_p1_fixes 19 passed；E9 --all-features 全量 lib 218（含 8 个 ws_test：A/TW auth_method、A pong keepalive、A/TW idle timeout+reconnect、TW heartbeat reset）+ 全部集成测试；E10 默认 features 全量 185 lib + m21 15 passed；E11 clippy +1.89.0 -D warnings exit 0；E12 fmt --check exit 0；E13 git diff --check exit 0；E15 默认 m21 15 passed；E16 ws_test 8 passed；E14 exit 124 为等 build.lock 的外层 300s 超时（非测试失败，E16 重跑 exit 0）。冻结 red 测试 hash 三文件与 handoff 一致未改；改动仅 5 源码 + 3 新测试 + TODO-M21 机器状态行 + 机器证据/handoff；未改文档/README/Cargo/版本(0.5.0)/CHANGELOG/他仓；scope_check PASS。Linus 视角：品味 🟢（parse_cached_at 单点归一、共享 single-hop reqwest builder 消除单跳特例、校验 helper 共享、keepalive/idle 以 last_frame_at+frames_received 表达轮询无散落特殊分支）；致命问题 无；改进方向/备注（非阻塞）：① BC-5 reqwest ProtocolNacks 仅在 HTTP/2 GOAWAY/REFUSED_STREAM 触发，离线无 h2/TLS 依赖无法构造 red，以编译+审阅+既有不重试/h1 单次连接护栏为准（已在 TODO/文档如实记录）；② 读 GET 现也不跟随重定向（统一 single-hop，生产直连端点无重定向，已文档化+测试锁定）；③ A ping 发送失败复用 _connect_error 事件名（data 说明原因，未新增事件类型）；④ BC-4/8/9/10/11/14 为 P2 backlog 未做（PLAN/TODO 已记清单）；BC-12/13 属 trading_protocol 另立小 M；⑤ ReplaceRequest order_no 空值校验未加（BC-7 范围外，记改进）。
+

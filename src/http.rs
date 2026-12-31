@@ -13,30 +13,46 @@ use crate::response::http_error;
 
 /// Thin wrapper around `reqwest::Client` that centralises headers, URL
 /// building, JSON handling, timeout and safe GET retry.
+///
+/// The underlying transport is single-hop: it never follows redirects
+/// (`3xx` responses surface as [`Error::Http`]) and never performs transport
+/// level automatic retries (for example reqwest's internal HTTP/2 protocol
+/// NACK replay). GET retries are only performed by this type's own
+/// `send_raw_inner` loop according to [`ClientConfig::retry`]; write requests
+/// (POST/DELETE) are attempted exactly once.
 #[derive(Debug, Clone)]
 pub struct HttpClient {
     config: ClientConfig,
     client: reqwest::Client,
 }
 
+/// Builds a single-hop transport shared by every [`HttpClient`] constructor.
+///
+/// Redirects are never followed and reqwest's transport-level retry is
+/// disabled so a write body can never be replayed by the underlying client.
+fn build_single_hop_client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .build()
+}
+
 impl HttpClient {
     /// Creates a client from a shared [`ClientConfig`].
     ///
     /// `reqwest::Client` is cheap to clone and keeps a connection pool alive.
+    /// The transport is single-hop (see [`HttpClient`]).
     pub fn new(config: ClientConfig) -> Self {
         Self {
             config,
-            client: reqwest::Client::new(),
+            client: build_single_hop_client().expect("build reqwest client"),
         }
     }
 
     /// Builds a separate transport for requests that must stay on their original route.
     #[cfg(feature = "client-a")]
     pub(crate) fn single_hop(config: ClientConfig) -> Result<Self> {
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .build()?;
+        let client = build_single_hop_client()?;
         Ok(Self { config, client })
     }
 
