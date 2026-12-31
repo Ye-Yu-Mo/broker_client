@@ -1,6 +1,7 @@
 ---
+sha: 16b5835b279aa3aa8ff123e94725b2986a4dd29f
 tdd: true
-status: todo_ready
+status: accepted
 ---
 
 # TODO-M17: TwClient 只读 live gate / readiness typed（TW 01-08 live 前置；T4；additive）
@@ -135,14 +136,14 @@ status: todo_ready
 
 ## 验收标准
 
-- [ ] `TwClient::list_subaccounts` 与 `subaccount_readiness(id)` 只读 typed 方法可用；默认客户端（live write gate 关闭）可调用；非法 id 零 HTTP；不动任何写入口/请求体
-- [ ] readiness `live_gate` 三态 `closed`/`not_approved`/`open` 解析正确；unknown/缺失/类型不符/`false`（sim）一律 fail-closed `Blocked`（绝不 open/ready）；列表/详情顶层 `live_gate` 为独立 `bool` 类型
-- [ ] `ready_for_real_orders` 只从 readiness 读、不读顶层；缺失/false → 未就绪；`true` → anomaly 信号且受 `config_mode_600` 约束；`config_mode_600=false`/缺失 → 未就绪
-- [ ] `reasons` 四枚举 + 未知原样保留；`live_orders_blocked` 以 wire 为准（缺失 fail-closed true）；非 200/缺关键结构 → fail-closed（`Api`/`Decode`）
-- [ ] wiremock 覆盖 closed/not_approved/open/unknown/缺字段/非 200/sim(bool false)/顶层缺 ready_for_real_orders/ready_for_real_orders=true 告警/config_mode_600=false 就绪判定 + 请求体逐字节回归
-- [ ] `cargo test --locked --test tw_readiness`、`cargo test --locked --all-features`、`cargo test --locked` 全绿；`cargo +1.89.0 clippy ... -D warnings` exit 0；`cargo fmt -p broker_client -- --check` exit 0
-- [ ] `docs/tw-client-api.md` 已更新；版本仍 0.5.0，未改 CHANGELOG/Cargo.toml/Cargo.lock/他仓/服务端；`scope_check` PASS；未 tag/push/publish/部署
-- [ ] 证据含用例名 + 真实 rc + 关键 diff 摘要，交 plan 汇总报 main@broker（item 110，转 risk-main）
+- [x] `TwClient::list_subaccounts` 与 `subaccount_readiness(id)` 只读 typed 方法可用；默认客户端（live write gate 关闭）可调用；非法 id 零 HTTP；不动任何写入口/请求体
+- [x] readiness `live_gate` 三态 `closed`/`not_approved`/`open` 解析正确；unknown/缺失/类型不符/`false`（sim）一律 fail-closed `Blocked`（绝不 open/ready）；列表/详情顶层 `live_gate` 为独立 `bool` 类型
+- [x] `ready_for_real_orders` 只从 readiness 读、不读顶层；缺失/false → 未就绪；`true` → anomaly 信号且受 `config_mode_600` 约束；`config_mode_600=false`/缺失 → 未就绪
+- [x] `reasons` 四枚举 + 未知原样保留；`live_orders_blocked` 以 wire 为准（缺失 fail-closed true）；非 200/缺关键结构 → fail-closed（`Api`/`Decode`）
+- [x] wiremock 覆盖 closed/not_approved/open/unknown/缺字段/非 200/sim(bool false)/顶层缺 ready_for_real_orders/ready_for_real_orders=true 告警/config_mode_600=false 就绪判定 + 请求体逐字节回归
+- [x] `cargo test --locked --test tw_readiness`、`cargo test --locked --all-features`、`cargo test --locked` 全绿；`cargo +1.89.0 clippy ... -D warnings` exit 0；`cargo fmt -p broker_client -- --check` exit 0
+- [x] `docs/tw-client-api.md` 已更新；版本仍 0.5.0，未改 CHANGELOG/Cargo.toml/Cargo.lock/他仓/服务端；`scope_check` PASS；未 tag/push/publish/部署
+- [x] 证据含用例名 + 真实 rc + 关键 diff 摘要，交 plan 汇总报 main@broker（item 110，转 risk-main）
 
 ## 4. 证据命令（`evidence_run(M17)`）
 
@@ -166,3 +167,10 @@ git diff --stat HEAD
 - 流程：plan 写 PLAN/TODO → `commit_request` → main@broker 批准 → commit（plan docs）→ `test` red lane（冻结测试 hash）→
   `todo` green（`red_reviewed=true`）→ `test` verify → plan `milestone_accept` → `commit_request` → main@broker 批准 → commit（不 push）→ main 合并。
 - 证据（用例名 + 真实 rc + 关键 diff）留 item 110 并发 risk-main（经 main@broker）。
+
+## 验收记录
+
+- 2026-12-31T08:56:16.945Z **通过** by plan — head 16b5835b (dirty)
+  - 依据: LOCK=/Users/jasxu/Documents/trade_system/.workflow/runtime/tmp/build.lock; got=0; for i in $(seq 1 20); do if mkdir "$LOCK" 2>/dev/null; then got=1; break; fi; sleep 30; done; [ "$got" = 1 ] || { echo LOCK_TIMEOUT; exit 97; }; trap 'rmdir /Users/jasxu/Documents/trade_system/.workflow/runtime/tmp/build.lock 2>/dev/null' EXIT; df -h /System/Volumes/Data | tail -1; out=$(mktemp); CARGO_TARGET_DIR=/Users/jasxu/Documents/trade_system/target cargo test --locked >"$out" 2>&1; rc=$?; grep -E '^(     Running|   Doc-tests|test result:)' "$out"; echo "TOTAL_PASSED=$(grep -oE '[0-9]+ passed' "$out" | awk '{s+=$1} END {print s}')"; echo "TOTAL_FAILED=$(grep -oE '[0-9]+ failed' "$out" | awk '{s+=$1} END {print s}')"; rm -f "$out"; exit $rc (exit 0)
+  - 说明: plan accept M17（T4）：red 冻结 hash 3177dbfa3a174ccec2a1af9cf011889f101a95f633f1e9a81cbd1ff6581e4926 未变；verify E9–E16 全 rc=0（tw_readiness 26/26、--all-features 471 passed、默认 384 passed、clippy +1.89.0 -D warnings、fmt --check）；diff 仅 5 影响文件（Cargo.toml/Cargo.lock/CHANGELOG/既有测试未改；version 0.5.0）；scope_check(todo) PASS。Linus 视角：品味 🟢（fail-closed 由类型默认值 Blocked + Option→unwrap_or(true) 自然表达，无散落特判）；Never break userspace：只读 GET 不受 live write gate 限制、OrderRequest/TwOrderBody 逐字节不变且有回归护栏；无致命问题。改进方向（非阻塞）：新增只读类型 Option 字段可补 skip_serializing_if 与 TODO 句式对齐（不影响 wire）；test 回执 22 个测试函数实际为 26。
+

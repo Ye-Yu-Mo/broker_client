@@ -674,6 +674,32 @@ impl TwClient {
     }
 
     // ------------------------------------------------------------------
+    // Subaccounts / readiness (read-only live gate surface)
+    // ------------------------------------------------------------------
+
+    /// Calls `GET /api/v1/subaccounts` and returns the typed subaccount list.
+    ///
+    /// Read-only: not gated by the live write gate (`with_live_writes`).
+    pub async fn list_subaccounts(&self) -> Result<TwSubaccountList> {
+        self.tw_get("/api/v1/subaccounts", &[]).await
+    }
+
+    /// Calls `GET /api/v1/subaccounts/{id}/readiness` and returns the typed
+    /// readiness payload.
+    ///
+    /// Read-only: not gated by the live write gate (`with_live_writes`).
+    /// Rejects an invalid subaccount id with [`crate::Error::InvalidRequest`]
+    /// and zero HTTP.
+    pub async fn subaccount_readiness(&self, subaccount_id: &str) -> Result<TwSubaccountReadiness> {
+        validate_subaccount_id(subaccount_id)?;
+        let path = format!(
+            "/api/v1/subaccounts/{}/readiness",
+            encode_order_path_segment(subaccount_id)
+        );
+        self.tw_get(&path, &[]).await
+    }
+
+    // ------------------------------------------------------------------
     // WebSocket (feature `ws`)
     // ------------------------------------------------------------------
 
@@ -714,6 +740,23 @@ fn unified_to_tw_request(
 
 fn mock_account_path(account: &str) -> String {
     format!("/api/v1/mock/accounts/{}", encode_path_segment(account))
+}
+
+/// Rejects a subaccount id that is blank, a dot path segment, or contains
+/// anything outside ASCII `[A-Za-z0-9_-]`.
+fn validate_subaccount_id(subaccount_id: &str) -> Result<()> {
+    let valid = !subaccount_id.trim().is_empty()
+        && subaccount_id != "."
+        && subaccount_id != ".."
+        && subaccount_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+    if valid {
+        return Ok(());
+    }
+    Err(crate::Error::InvalidRequest(format!(
+        "subaccount id {subaccount_id:?} must match ^[A-Za-z0-9_-]+$"
+    )))
 }
 
 /// Rejects an account name the server's `MOCK-` namespace can never accept.
