@@ -1,6 +1,6 @@
 # HTTP / WebSocket API
 
-> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；M15 解阻立项：新增 M15 scoped cancel/replace 接口文档（a_server M20 已收口 `48ff7ff`）；M26 立项：新增「配置 Debug 脱敏与默认请求头优先级（M26）」小节（BC-15/BC-16））
+> last_verified: 2027-01-01（代码基线 `639dd669`（M15 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；M15 收口核对：M15 scoped cancel/replace 已交付（lane `6572b35` → merge `639dd669`；a_server M20 已收口 `48ff7ff`）；M26 立项：新增「配置 Debug 脱敏与默认请求头优先级（M26）」小节（BC-15/BC-16））
 > 文档索引见 [`docs/index.md`](index.md)。
 
 所有需要鉴权的接口通过请求头传递：
