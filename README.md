@@ -1,6 +1,6 @@
 # broker_client
 
-> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；0.5.0 已于 2026-12-31 发布，M1–M14/M16–M23 已验收/已提交，M15 planned-blocked）
+> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；0.5.0 已于 2026-12-31 发布，M1–M14/M16–M24 已验收/已提交（23/24；M22–M24 docs-only 已收口，最新收口 M24（`4312b25`/`4f4bf30`）；M15 planned-blocked，其余仅 M15 未提交；M25 docs-only 索引/断言对齐在途））
 > 文档索引真源：[`docs/index.md`](docs/index.md)（事实优先级：代码/git/线上实测 > 文档）
 
 [![CI](https://github.com/Ye-Yu-Mo/broker_client/actions/workflows/ci.yml/badge.svg)](https://github.com/Ye-Yu-Mo/broker_client/actions/workflows/ci.yml)

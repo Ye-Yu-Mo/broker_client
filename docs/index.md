@@ -1,6 +1,6 @@
 # broker_client 文档真源索引
 
-> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` §5/§6；本轮 M24 收口索引更新：README 行 last_verified 与 README.md:3 对齐（2027-01-01；代码基线 `9f31c1a`；HEAD 以 `git log -1` 为准），最新收口记录指向 M24/M23/M22/M21，全部本地链接目标存在）
+> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` §5/§6 + `mpt-workflow status`；本轮 M25 索引/断言对齐：README 行 last_verified 与 README.md:3 对齐（2027-01-01；M24 收口 `4312b25`/`4f4bf30`；代码基线 `9f31c1a`；HEAD 以 `git log -1` 为准；M1–M14/M16–M24 已验收/已提交（23/24）），新增「收口自检只读 grep 断言」文档规则（M25 起），最新收口记录指向 M24/M23/M22/M21，全部本地链接目标存在）
 > **真源分工**：`PLAN.md` 是里程碑状态真源（状态只由 mpt-workflow `milestone_*` 工具改，不手改状态行）；
 > 本文件 `docs/index.md` 是文档索引真源（主题 → 权威文档 → `last_verified` → owner）。
 > 事实优先级：**代码/git/线上实测 > 文档**。
@@ -14,9 +14,9 @@
 
 | 主题 | 权威文档 | last_verified | owner |
 |---|---|---|---|
-| 仓库总览 / 职责 / 硬边界 / 特性 / 快速开始 | [`README.md`](../README.md) | 2027-01-01（末更 2027-01-01；M23 收口 `a02ad21`；代码基线 `9f31c1a`；HEAD 以 `git log -1` 为准；M1–M14/M16–M23 已验收/已提交，M15 planned-blocked；M24 索引同步） | plan@broker_client（README 写入走 broker-main/main） |
-| 里程碑状态（唯一真源） | [`PLAN.md`](../PLAN.md) | 2027-01-01（末更 2027-01-01；M21–M24 新增；M22 改 HEAD-agnostic） | plan@broker_client（状态只由 `milestone_*` 改） |
-| 文档索引（唯一真源，本页） | [`docs/index.md`](index.md) | 2027-01-01（M21–M24 更新；HEAD-agnostic） | plan@broker_client |
+| 仓库总览 / 职责 / 硬边界 / 特性 / 快速开始 | [`README.md`](../README.md) | 2027-01-01（末更 2027-01-01；M24 收口 `4312b25`/`4f4bf30`；代码基线 `9f31c1a`；HEAD 以 `git log -1` 为准；M1–M14/M16–M24 已验收/已提交（23/24；M22–M24 docs-only 收口，最新收口 M24；范围计数＝已验收/已提交 23 / M1–M24 范围 24，mpt status 含在途 M25 显示 23/25）；M15 planned-blocked；M25 索引同步） | plan@broker_client（README 写入走 broker-main/main） |
+| 里程碑状态（唯一真源） | [`PLAN.md`](../PLAN.md) | 2027-01-01（末更 2027-01-01；M21–M25 新增；M22 改 HEAD-agnostic） | plan@broker_client（状态只由 `milestone_*` 改） |
+| 文档索引（唯一真源，本页） | [`docs/index.md`](index.md) | 2027-01-01（M21–M25 更新；HEAD-agnostic；M25 加收口自检 grep 断言规则） | plan@broker_client |
 | A 股客户端 API（HTTP/WS / typed 模型 / 写门 / reconcile） | [`a-client-api.md`](a-client-api.md) | 2027-01-01（末更 2027-01-01；M21；M22 改 HEAD-agnostic） | plan@broker_client |
 | 台股客户端 API（HTTP/WS / readiness） | [`tw-client-api.md`](tw-client-api.md) | 2027-01-01（末更 2027-01-01；M21；M22 改 HEAD-agnostic） | plan@broker_client |
 | 非凸仿真盘客户端 API（`FtClient`，feature `client-ft`） | [`ft-client-api.md`](ft-client-api.md) | 2026-12-31（末更 2026-12-31；M19；M22 改 HEAD-agnostic） | plan@broker_client |
@@ -29,6 +29,7 @@
 | 最新收口 TODO（M22：文档 `last_verified` 去 HEAD 写死，audit FAIL-1；docs-only，`accepted/committed`） | [`TODO-M22.md`](../TODO-M22.md) | 2027-01-01（accepted/committed：`1e43184` + README `fef31eb`；approval `ap-mybv51gl-faeb38`） | plan@broker_client |
 | 最新收口 TODO（M23：收口状态行与文档索引口径对齐，audit FAIL-1/FAIL-2；docs-only，`accepted/committed`） | [`TODO-M23.md`](../TODO-M23.md) | 2027-01-01（accepted/committed：`e309415`（6 files，approval `ap-myc6vkbp-953dfb`）；main 验收 2026-12-31T23:23:06Z） | plan@broker_client |
 | 最新收口 TODO（M24：docs 索引 README 行 `last_verified` 同步 + TODO-M23 §1 任务勾选补齐，audit FAIL；docs-only，`accepted/committed`） | [`TODO-M24.md`](../TODO-M24.md) | 2027-01-01（accepted/committed：`4312b25`（5 files，approval `ap-mycdyx90-45f0f6`）；main 验收 2027-01-01T02:44:35Z） | plan@broker_client |
+| 现行 TODO（M25：README/索引口径对齐 + 收口自检只读 grep 断言规则，audit draw `20270101T032526Z-649606`；docs-only） | [`TODO-M25.md`](../TODO-M25.md) | 2027-01-01（todo_ready；docs-only） | plan@broker_client |
 | 现行 TODO 草案（M15：`planned`，blocked-by a_server M20；未归档） | [`TODO-M15.md`](../TODO-M15.md) | 2026-12-31（索引核对；未改） | plan@broker_client |
 | A 股订单状态映射（M10 历史设计记录；`status_semantic` 已由 M14 typed 化） | [`m13-3-a-order-status-mapping.md`](m13-3-a-order-status-mapping.md) | 2026-12-31（**SUPERSEDED**；当前接口以 `a-client-api.md` 为准） | plan@broker_client |
 | 12-28 实盘准备关键路径 / ops-backlog（历史计划快照） | [`12-28-live-critical-path.md`](12-28-live-critical-path.md) | 2026-12-31（**SUPERSEDED**；当前状态见 `PLAN.md` / `release-0.5.0.md`） | plan@broker_client |
@@ -36,7 +37,7 @@
 | broker-a 模拟盘 + 只读账户 scoping（2026-12-22 历史 scoping） | [`broker-a-mock-readonly-scoping.md`](broker-a-mock-readonly-scoping.md) | 2026-12-31（**SUPERSEDED**；M8 已交付） | plan@broker_client |
 | 2026-09 轮已交付归档（0.4.1 基线） | [`archive/m1-delivered-2026-09-mock-adaptation.md`](archive/m1-delivered-2026-09-mock-adaptation.md) | 2026-12-31（已归档；末更 2026-12-08） | plan@broker_client |
 | TDD 冻结交接证据（只读，不改写） | [`milestones/M7/handoff.md`](milestones/M7/handoff.md)、[`M10`](milestones/M10/handoff.md)、[`M11`](milestones/M11/handoff.md)、[`M12`](milestones/M12/handoff.md)、[`M13`](milestones/M13/handoff.md)、[`M16`](milestones/M16/handoff.md)、[`M17`](milestones/M17/handoff.md)、[`M21`](milestones/M21/handoff.md) | 2026-12-31（M7–M17 冻结；M21 handoff 为 M21 TDD 冻结证据；均不改写） | test/todo lane（mpt-workflow 冻结） |
-| 证据日志（机器写入，不手改） | `docs/evidence/M1.jsonl`..`M21.jsonl` + [`M23.jsonl`](evidence/M23.jsonl) + [`M24.jsonl`](evidence/M24.jsonl)（例：[`M24.jsonl`](evidence/M24.jsonl)；M22 docs-only 无 evidence 文件） | 2027-01-01 | mpt-workflow `evidence_run` |
+| 证据日志（机器写入，不手改） | `docs/evidence/M1.jsonl`..`M21.jsonl` + [`M23.jsonl`](evidence/M23.jsonl) + [`M24.jsonl`](evidence/M24.jsonl) + [`M25.jsonl`](evidence/M25.jsonl)（例：[`M25.jsonl`](evidence/M25.jsonl)；M22 docs-only 无 evidence 文件） | 2027-01-01 | mpt-workflow `evidence_run` |
 | 历史 TODO（SUPERSEDED，保留原位；M1–M14、M16–M19） | `TODO-M1.md`..`TODO-M14.md`、`TODO-M16.md`..`TODO-M19.md`（文首均有 SUPERSEDED 横幅） | 2026-12-31（M20 标注） | plan@broker_client |
 | 流程问题记录（只读，不作事实索引） | [`agent-questions.md`](agent-questions.md) | 2026-12-31（已跟踪；只读） | 流程（mpt 问答板） |
 | 版本变更记录（只读引用，不在本 M 修订范围） | [`CHANGELOG.md`](../CHANGELOG.md) | 2026-12-31（索引核对） | 发布记录 |
@@ -51,6 +52,11 @@
    `docs/agent-questions.md` 只读、不作事实索引。
 4. **状态与事实**：`PLAN.md` 里程碑状态只由 `milestone_*` 工具变化；文档与代码/git/线上实测冲突时，以事实为准并更新文档。
 5. **未入库文档**：本轮 `git status` 干净，`docs/agent-questions.md` 已跟踪；无未入库 docs。
+6. **收口自检只读 grep 断言（M25 起，防 README/索引漂移）**：任何收口 `commit_request` 前须在 evidence 记录只读断言——
+   - `README.md:3` 的 M 范围/范围计数/最新收口/待办状态与 `docs/index.md` README 行（`:17`）一致；
+   - 计数口径：README/索引写的是「已验收/已提交数 / 所写 M 范围总数」（**不含在途 M**，如 `M1–M14/M16–M24 已验收/已提交（23/24）`），必等于 `mpt-workflow status` 的 accepted/committed 数；`mpt-workflow status` 的总分母 = accepted + 在途（todo_ready/implementing 等）+ blocked（planned），断言同时核两者的数值关系（如 M25 在途时：README/index `23/24`（M1–M24 范围）↔ mpt `23/25` = 23 accepted + M15 planned + M25 在途）；
+   - `README.md` 与 `docs/index.md` README 行同批（同 `commit_request` 或紧邻同批）提交；
+   - 同日 grep 断言 exit 0（断言命令模板见 `TODO-M25.md` §2，每次收口按当日实数实例化）。
 
 ## 已知历史遗留（不阻塞，不改写历史）
 

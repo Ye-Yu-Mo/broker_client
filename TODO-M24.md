@@ -60,6 +60,8 @@ git diff --check
 git status --short && git diff --stat && grep -n '^version' Cargo.toml
 ```
 
+> 注（M25 起）：上面 E1 的断言口径（`M1–M14/M16–M23 已验收/已提交`、`M23 收口 \`a02ad21\``）为 M24 当时事实，**已被 M25 的「收口自检只读 grep 断言」规则口径取代**（`docs/index.md` 文档规则 6）：M25 起收口前断言 `README.md:3` 的 M 范围/计数/最新收口/待办状态与 `docs/index.md` README 行（`:17`）及 `mpt-workflow status` 实数一致，README 与 index README 行同批提交，同日 grep 断言 exit 0（模板见 `TODO-M25.md` §2）。`docs/evidence/M24.jsonl` 为 `evidence_run` 机器写入的冻结证据，不改写；本 M 历史断言不再复跑。
+
 ## 3. 兼容性与回滚
 
 - 纯文档；不改变任何接口/行为；回滚 = revert 本 M 提交（含收口回填提交）。
