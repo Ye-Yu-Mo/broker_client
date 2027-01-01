@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 /// A request body for `POST /api/v1/session/login`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[derive(Clone, Default, PartialEq, Serialize)]
 pub struct LoginRequest {
     /// Optional account; omitted means server-default account.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -22,6 +22,19 @@ pub struct LoginRequest {
     /// Optional PFX certificate password.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pfx_pass: Option<String>,
+}
+
+impl std::fmt::Debug for LoginRequest {
+    /// Hand-written so secrets are never printed: `password` and `pfx_pass`
+    /// render as `Some("***")` (or `None`). Serialization is unaffected.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoginRequest")
+            .field("account", &self.account)
+            .field("password", &self.password.as_ref().map(|_| "***"))
+            .field("pfx_path", &self.pfx_path)
+            .field("pfx_pass", &self.pfx_pass.as_ref().map(|_| "***"))
+            .finish()
+    }
 }
 
 impl LoginRequest {
