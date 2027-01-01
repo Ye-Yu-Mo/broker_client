@@ -36,11 +36,11 @@ M21（第二波代码自查 P1 修复，代码）与 M22（`last_verified` 去 H
 
 ## 1. 任务（docs-only；直接 Edit/Write）
 
-- [ ] **T1 — `TODO-M21.md:9`** 正文状态行改「**已验收/已提交**」（lane commit `6db2e19` → merge `9f31c1a`；approval `ap-mybwirhe-d9a871`；TDD red E1 → green E2–E7 → verify E8–E16 全 rc=0；Linus 🟢；详见 §收口记录）；TDD 流程描述移至下一行。
-- [ ] **T2 — `TODO-M22.md:9`** 正文状态行改「**已验收/已提交**」（`1e43184` + README `fef31eb`；approval `ap-mybv51gl-faeb38`；plan accept force；Linus 🟢；详见 §收口记录）；docs-only 流程描述移至下一行。
-- [ ] **T3 — `docs/index.md`**：`:3` `last_verified` 注记本轮 M23 索引口径对齐（HEAD-agnostic，代码基线仍 `9f31c1a`）；`:8` 历史归档口径改「最新收口记录：`TODO-M22.md`（docs-only）/ `TODO-M21.md`（代码）；`TODO-M20.md` 及之前为历史归档」（保留 SUPERSEDED 历史说明与内容）；`:25` 改「最新已验收里程碑记录（M21 代码 / M22 docs-only）」并保留 M19/M20 历史指针；`:26` 改「最新文档收口记录（M22 docs-only；M21 代码）」并保留 M20 历史指针；`:27`/`:28` 改「最新收口 TODO」并补 approval；补 `TODO-M23.md` 行；`:35` 补 M21 handoff 链接；`:36` 证据日志范围改 `M1..M21`（注明 M22 docs-only 无 evidence 文件）。
-- [ ] **T4 — 新建 `TODO-M23.md` + `PLAN.md` M23 行/§6**（PLAN 头部状态注记加 M23 docs-only todo_ready）。
-- [ ] **T5 — 只读核对**：grep 文本断言（两 TODO 状态行、index 新旧口径、PLAN M23 行/节）；`git diff --check` exit 0；`git diff --stat` 仅本文件清单；Cargo 版本仍 0.5.0、未改 src/tests/Cargo。
+- [x] **T1 — `TODO-M21.md:9`** 正文状态行改「**已验收/已提交**」（lane commit `6db2e19` → merge `9f31c1a`；approval `ap-mybwirhe-d9a871`；TDD red E1 → green E2–E7 → verify E8–E16 全 rc=0；Linus 🟢；详见 §收口记录）；TDD 流程描述移至下一行。
+- [x] **T2 — `TODO-M22.md:9`** 正文状态行改「**已验收/已提交**」（`1e43184` + README `fef31eb`；approval `ap-mybv51gl-faeb38`；plan accept force；Linus 🟢；详见 §收口记录）；docs-only 流程描述移至下一行。
+- [x] **T3 — `docs/index.md`**：`:3` `last_verified` 注记本轮 M23 索引口径对齐（HEAD-agnostic，代码基线仍 `9f31c1a`）；`:8` 历史归档口径改「最新收口记录：`TODO-M22.md`（docs-only）/ `TODO-M21.md`（代码）；`TODO-M20.md` 及之前为历史归档」（保留 SUPERSEDED 历史说明与内容）；`:25` 改「最新已验收里程碑记录（M21 代码 / M22 docs-only）」并保留 M19/M20 历史指针；`:26` 改「最新文档收口记录（M22 docs-only；M21 代码）」并保留 M20 历史指针；`:27`/`:28` 改「最新收口 TODO」并补 approval；补 `TODO-M23.md` 行；`:35` 补 M21 handoff 链接；`:36` 证据日志范围改 `M1..M21`（注明 M22 docs-only 无 evidence 文件）。
+- [x] **T4 — 新建 `TODO-M23.md` + `PLAN.md` M23 行/§6**（PLAN 头部状态注记加 M23 docs-only todo_ready）。
+- [x] **T5 — 只读核对**：grep 文本断言（两 TODO 状态行、index 新旧口径、PLAN M23 行/节）；`git diff --check` exit 0；`git diff --stat` 仅本文件清单；Cargo 版本仍 0.5.0、未改 src/tests/Cargo。
 
 ## 验收标准
 
@@ -88,3 +88,4 @@ git diff --stat
 - **证据**：`evidence_run(M23)` E1（grep 文本断言）exit 0、E2（`git diff --check`）exit 0、E3（`git diff --stat` 仅 docs + 版本 0.5.0）exit 0；收口 docs commit 前再次 `evidence_run` 复验（见 `docs/evidence/M23.jsonl`）。`scope_check(repo=broker_client, milestone=M23, as_role=plan)` PASS。
 - **验收**：main@broker `milestone_claim`→`milestone_complete`→`milestone_accept(force=true)`（3 evidence；受验 SHA `e309415078f1c04b42c3d5349207245c5734f1ed`；2026-12-31T23:23:06Z）；Linus 视角：品味 🟢（把「正文状态行与机器状态各写一份」的漂移收敛为「frontmatter+PLAN 工具为真源、正文同步」）；致命问题 无；改进方向：后续收口回填同步改正文状态行；大文件拆分另立小 M；M22 docs-only 无 evidence（非缺证）。
 - **回执**：已随收口 commit 报 broker-main（转 Proxy / console-main audit draw `20261231T231529Z-a3fd5c`）；不 push。
+- **M24 补齐**：2027-01-01 M24 将 §1 T1–T5 任务清单勾选补齐为 `- [x]`（仅勾选、不改语义；M23 收口时验收标准已勾，任务清单遗漏）。
