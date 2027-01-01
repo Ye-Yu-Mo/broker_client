@@ -1,6 +1,6 @@
 # FtClient 非凸仿真盘 API
 
-> last_verified: 2026-12-31（代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；本轮 M20 核对）
+> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；M20 核对；M26 立项：补 Debug 脱敏与 `default_headers` 保留键优先级（BC-15/BC-16））
 > 文档索引见 [`docs/index.md`](index.md)。
 
 M5 实现了 [v1 契约](ft-client-contract.md) 的客户端（`client-ft`）。
@@ -12,6 +12,9 @@ M6/R12 提供了两端本地 loopback 联调示例（见下文「R12 本地 loop
 
 默认地址为 `http://127.0.0.1:8789`，仅限本机。调用方从受保护的配置读取 token，
 传入裸值，客户端添加 Bearer 前缀。不要将 token 写入代码或日志。
+
+- **Debug 脱敏（M26 / BC-15）**：`ClientConfig`/`FtClient`/`HttpClient` 的 `Debug` 对 `token` 恒输出 `Some("***")`/`None`（字段类型仍 `Option<String>`，无新依赖）；`default_headers` 值按原样输出，勿在其中放敏感凭据。
+- **默认请求头优先级（M26 / BC-16）**：`HttpClient` 用 `HeaderMap` 先放用户 `default_headers`，再放内置头（`user-agent`、`x-request-id`、按 `auth_method` 的 auth 头、有 body 时 `content-type: application/json`）→ 内置头覆盖同名默认头（大小写不敏感，恰 1 条）；非冲突自定义头保留；无 body 不发内置 `content-type`；非法 header 名/值返回 `Error::Transport`（零 HTTP，消息不含 value）。
 
 ```rust
 use broker_client::{ClientConfig, FtClient, Result, SubmitOrderRequest, SubmitOrderResponse};

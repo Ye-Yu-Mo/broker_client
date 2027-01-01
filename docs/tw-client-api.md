@@ -1,6 +1,6 @@
 # Client API 文档
 
-> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；本轮 M21 核对）
+> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；M21 核对；M26 立项：新增 §1.1.1 Debug 脱敏与 `default_headers` 保留键优先级（BC-15/BC-16））
 > 文档索引见 [`docs/index.md`](index.md)。
 
 本文档面向接入 stock-broker-tw-server 的客户端开发者，覆盖 HTTP API 与 WebSocket 推送。
@@ -18,6 +18,12 @@
 | `Authorization` | 视配置 | `Bearer <api_token>` |
 | `Content-Type` | POST 必填 | `application/json` |
 | `X-Request-ID` | 可选 | 请求追踪 ID，会写入审计日志 |
+
+### 1.1.1 Debug 脱敏与 `default_headers` 保留键优先级（M26；BC-15/BC-16）
+
+- **Debug 脱敏（BC-15）**：`ClientConfig` 手写 `Debug`，`token` 恒输出 `Some("***")`/`None`（字段类型仍 `Option<String>`，无新依赖）；`TwClient`/`HttpClient` 等内嵌 `ClientConfig` 的 `Debug` 随之内嵌脱敏，不会输出 token 明文。TW `LoginRequest` 手写 `Debug`：`password`/`pfx_pass` 输出 `Some("***")`/`None`，`account`/`pfx_path` 正常（序列化请求体不变）。`default_headers` 的值在 `Debug` 中按原样输出，不要把敏感值放进去（认证用 `token`）。
+- **默认请求头优先级（BC-16）**：`HttpClient` 用 `HeaderMap` 先 `insert` 用户 `default_headers`（名称大小写不敏感、`HeaderName` 归一），再 `insert` 内置头（`user-agent`、`x-request-id`、按 `auth_method` 的 auth 头、有 body 时 `content-type: application/json`）；`insert` = replace → **内置头胜出**，同名保留键恰 1 条（用户写 `Authorization`/`authorization` 都会被 `config.token` 的 `Bearer` 值覆盖）；非冲突自定义头（如 `X-Custom`）保留；无 body 时不发内置 `content-type`；非法 header 名/值在发送前返回 `Error::Transport`（零 HTTP，错误消息不含 value）。`default_headers` 中大小写变体重复键按 `HeaderMap` 归并、最终值不确定（`HashMap` 迭代顺序）。
+- **WebSocket 握手**：按 `auth_method` 用 `HeaderMap::insert` 写 auth 头（replace，无重复头）；既有实现不把 `default_headers` 应用到 WS 握手（仅 HTTP 请求生效；如需另立小 M）。
 
 ### 1.2 响应格式
 

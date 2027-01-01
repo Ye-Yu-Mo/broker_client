@@ -1,6 +1,6 @@
 # HTTP / WebSocket API
 
-> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；本轮 M15 解阻立项：新增 M15 scoped cancel/replace 接口文档（a_server M20 已收口 `48ff7ff`））
+> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；M15 解阻立项：新增 M15 scoped cancel/replace 接口文档（a_server M20 已收口 `48ff7ff`）；M26 立项：新增「配置 Debug 脱敏与默认请求头优先级（M26）」小节（BC-15/BC-16））
 > 文档索引见 [`docs/index.md`](index.md)。
 
 所有需要鉴权的接口通过请求头传递：
@@ -905,3 +905,8 @@ async fn demo(client: &AClient) -> Result<(), broker_client::Error> {
 - 已知 P2 backlog（本 M 未做，不排期）：TW WS resubscribe 首败即 break/毒化锁；FT typed 校验缺口与统一层丢
   `quantity_e8`；TW→`BrokerEvent` 重序列化改写 wire 负载；统一层缺 `UnifiedOrderState`（TW/FT `is_final` 恒 `None`）；
   错误码大小写/下划线归一与 TW 200 信封 code 映射。
+
+## 配置 Debug 脱敏与默认请求头优先级（M26；BC-15/BC-16）
+
+- **Debug 脱敏（BC-15）**：`ClientConfig` 手写 `Debug`，`token` 恒输出 `Some("***")`（任意 `Some(_)`，含空串）或 `None`；其余字段（`base_url`/`auth_method`/`timeout`/`retry`/`ws_*`/`user_agent`/`default_headers`）按原字段名正常输出。`token` 字段类型仍为 `Option<String>`（不加 `secrecy` 等依赖）。`HttpClient`、`AClient`、`TwClient`、`FtClient` 的 derive(Debug) 内嵌 `ClientConfig`，随之内嵌脱敏（`format!("{:?}", client)` 不会出现 token 明文）。TW `LoginRequest` 同步手写 `Debug`：`password`/`pfx_pass` 输出 `Some("***")`/`None`，`account`/`pfx_path` 正常（`Serialize` 请求体不变）。注意：`ClientConfig.default_headers` 的值在 `Debug` 中按原样输出，凭据请放 `token` 字段，不要把敏感值放进 `default_headers` 后打印配置。
+- **默认请求头优先级（BC-16）**：`HttpClient` 用 `HeaderMap` 组装请求头——先按名（大小写不敏感，`HeaderName` 归一为小写）`insert` 用户 `default_headers`，再 `insert` 内置头（`user-agent` = `ClientConfig.user_agent`、`x-request-id` = 调用方传入或生成的 UUID、按 `ClientConfig.auth_method` 的 auth 头、有 body 时 `content-type: application/json`）。`HeaderMap::insert` 为 replace，因此**内置头胜出**：用户 `default_headers` 中与本次请求内置头同名（任意大小写，如 `Authorization`/`authorization`/`AUTHORIZATION`）的值被覆盖，每个保留键只发送 **1 条**；非冲突自定义头（如 `X-Custom`）原样保留。`token` 为 `None`/空串时不发内置 auth 头；无 body 时不发内置 `content-type`（用户未配置同名默认头时请求无 `content-type`）。`default_headers` 自身仍是 `HashMap<String, String>`；大小写变体的重复键按 `HeaderMap` 归并，最终值不确定（`HashMap` 迭代顺序）。非法 header 名/值在发送前返回 `Error::Transport`（零 HTTP、不 panic；错误消息只含 header 名不含值）。**WebSocket 握手**：按 `auth_method` 用 `headers_mut().insert` 写 auth 头（replace，无重复头），既有实现不把 `default_headers` 应用到 WS 握手（如需 WS 自定义头另立小 M）。
