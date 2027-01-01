@@ -1,7 +1,7 @@
 # broker-a 模拟盘执行 + 只读账户视图 scoping（D165，2026-12-22）
 
 > **SUPERSEDED（历史 scoping，2026-12-31 M20 标注）**：2026-12-22 只读 scoping 原文（M8 已交付；保留供追溯，不删改）。当前接口以 [`a-client-api.md`](a-client-api.md) 为准；跨仓缺口状态以各仓 PLAN/实测为准；索引见 [`docs/index.md`](index.md)。
-> last_verified: 2026-12-31（代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；历史快照，未改写原文）
+> last_verified: 2027-01-02（代码基线 `78d2a066`；HEAD 以 `git log -1` 为准；校验：`git log -1` + `PLAN.md` 状态；M27 复核基线；历史快照，未改写原文）
 >
 > 作者：plan@broker_client　性质：只读审计（未连真实 server、未下单、未部署）
 > 依据：D165（root `4a37d86`）Q-root-113=A（ft_slicing「broker-a 模拟盘」经 broker_client →

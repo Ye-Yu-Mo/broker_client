@@ -1,7 +1,7 @@
 # 12-28 实盘准备关键路径与演练接口（D206，2026-12-24 14:20 CST）
 
 > **SUPERSEDED（历史快照，2026-12-31 M20 标注）**：2026-12-24/28 时点的 live 关键路径与 ops-backlog 计划快照，保留原文不删改；后续事实已变化（0.5.0 已于 2026-12-31 发布、M14/M16/M17/M19 已提交、M15 仍 blocked）。当前状态见 [`PLAN.md`](../PLAN.md)、[`docs/index.md`](index.md) 与 [`release-0.5.0.md`](release-0.5.0.md)。
-> last_verified: 2026-12-31（代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；历史快照，未改写原文）
+> last_verified: 2027-01-02（代码基线 `78d2a066`；HEAD 以 `git log -1` 为准；校验：`git log -1` + `PLAN.md` 状态；M27 复核基线；历史快照，未改写原文）
 >
 > 依据：D206（用户 14:20 CST「12-28 实盘继续推进，不要暂停」；D174/D176/D188 paused 口径作废；
 > 准备 ≠ 现在下真钱，真实账户启用/实盘下单/参数切换仍须用户最终批准；不改服务端 live gate、不打印凭证、

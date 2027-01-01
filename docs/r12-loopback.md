@@ -1,6 +1,6 @@
 # R12 跨服务 loopback 联调（`FtClient` ↔ `stock_broker_ft_server` M8/M13 HTTP）
 
-> last_verified: 2026-12-31（代码基线 `142cc76`（其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；本轮 M20 核对）
+> last_verified: 2027-01-02（代码基线 `78d2a066`；HEAD 以 `git log -1` 为准；校验：`git log -1` + `PLAN.md` 状态；M27 复核：142cc76..78d2a066 间 3 次代码合并（M21 `9f31c1a`、M15 `639dd66`、M26 `78d2a06`），基线由 `142cc76` 更新为 `78d2a066`；M20 原核对）
 > 文档索引见 [`docs/index.md`](index.md)。
 >
 > 状态：**R12 契约/运行协议（本仓）**；对端为 `stock_broker_ft_server` M14

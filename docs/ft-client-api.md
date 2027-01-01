@@ -1,6 +1,6 @@
 # FtClient 非凸仿真盘 API
 
-> last_verified: 2027-01-01（代码基线 `78d2a066`（M26 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；M26 收口核对：Debug 脱敏与 `default_headers` 保留键优先级已交付（lane `819c06be` → merge `78d2a066`；BC-15/BC-16）；M20 核对）
+> last_verified: 2027-01-02（代码基线 `78d2a066`；HEAD 以 `git log -1` 为准；校验：`git log -1` + `PLAN.md` 状态；M27 模板收敛；M26 收口核对：Debug 脱敏与 `default_headers` 保留键优先级已交付（lane `819c06be` → merge `78d2a066`；BC-15/BC-16）；M20 核对）
 > 文档索引见 [`docs/index.md`](index.md)。
 
 M5 实现了 [v1 契约](ft-client-contract.md) 的客户端（`client-ft`）。

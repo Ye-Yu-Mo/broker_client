@@ -8,7 +8,7 @@ status: accepted
 
 > 对应 PLAN：`PLAN.md` §5/§6 M15　状态：**已验收/已提交**（docs 立项 `3981ab08`；受验 SHA `3981ab08` → lane commit `6572b35` → merge `639dd669`；approval `ap-mycpz6ya-ce589a`；TDD red E1 → green E2–E13 → verify E14–E21 全 rc=0；Linus 🟢；详见 §收口记录）
 > 流程（TDD，已完成）：test red → plan 审 red → todo green → test verify → plan accept → commit → lane merge
-> 程序阶段：P1　事实基准：2027-01-01 canonical `639dd669`（`release/v0.4.1`；crate 0.5.0 已发布，M1–M26 已验收/已提交（26/26），M26 已验收/已提交（lane `819c06b`，merge/收口待完成）；a_server M20 已收口 `48ff7ff`；HEAD 以 `git log -1` 为准）
+> 程序阶段：P1　事实基准：2027-01-01 canonical `639dd669`（`release/v0.4.1`；crate 0.5.0 已发布；M15 已收口：受验 `3981ab08` → lane `6572b35` → merge `639dd669`；最新 M26 已收口 `78d2a066`/`054786d`（M1–M26 已验收/已提交，26/26）；a_server M20 已收口 `48ff7ff`；HEAD 以 `git log -1` 为准）
 > 决策依据：broker-main 2027-01-01 item 456 派单（M20 收口解除阻塞）＋ a_server M20 定稿契约（选 A，受验 `e402e9a9` → lane `3230145c` → merge `11b1a4d8` → 收口 `48ff7ff`）
 > 技术决定：a_server M20 原子 scope cancel/replace 契约（D33）；M13 交付说明（M17 通用 cancel/replace 缺原子 mock/account/resting scope 校验，broker_client 保留 mock-only 零 HTTP 拒绝）
 > 执行者：`todo@broker_client`（TDD red 由 `test@broker_client/M15`；验收：`plan@broker_client`）
