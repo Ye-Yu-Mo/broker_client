@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use reqwest::Method;
+use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, USER_AGENT};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use uuid::Uuid;
@@ -189,30 +190,52 @@ impl HttpClient {
             .query(query)
             .timeout(self.config.timeout);
 
-        // Default headers first, then built-in headers so the client's
-        // authentication/request-ID/user-agent contract cannot be accidentally
-        // overridden by user default headers.
+        // Default headers first, then built-in headers, all in one `HeaderMap`.
+        // `HeaderMap::insert` replaces same-name (case-insensitive) entries, so
+        // the client's authentication/request-ID/user-agent/content-type
+        // contract cannot be overridden or duplicated by user default headers.
+        // Error messages only mention the header name, never its value.
+        let mut headers = HeaderMap::new();
         for (key, value) in &self.config.default_headers {
-            builder = builder.header(key, value);
+            let name = HeaderName::from_bytes(key.as_bytes())
+                .map_err(|_| Error::Transport(format!("invalid default header name: {key}")))?;
+            let header_value = HeaderValue::from_str(value)
+                .map_err(|_| Error::Transport(format!("invalid default header value for {key}")))?;
+            headers.insert(name, header_value);
         }
 
-        builder = builder.header(reqwest::header::USER_AGENT, &self.config.user_agent);
-        builder = builder.header(
-            "x-request-id",
-            request_id.unwrap_or(&Uuid::new_v4().to_string()),
-        );
+        let user_agent = HeaderValue::from_str(&self.config.user_agent)
+            .map_err(|_| Error::Transport("invalid user-agent header value".to_owned()))?;
+        headers.insert(USER_AGENT, user_agent);
+
+        let request_id_value = match request_id {
+            Some(id) => id.to_owned(),
+            None => Uuid::new_v4().to_string(),
+        };
+        let request_id_header = HeaderValue::from_str(&request_id_value)
+            .map_err(|_| Error::Transport("invalid x-request-id header value".to_owned()))?;
+        headers.insert(HeaderName::from_static("x-request-id"), request_id_header);
 
         if let Some(token) = self.config.token.as_deref() {
             if !token.is_empty() {
-                let method = self.config.auth_method;
-                builder = builder.header(method.header_name(), method.header_value(token));
+                let auth_method = self.config.auth_method;
+                let name = HeaderName::from_static(auth_method.header_name());
+                let value =
+                    HeaderValue::from_str(&auth_method.header_value(token)).map_err(|_| {
+                        Error::Transport("invalid authentication header value".to_owned())
+                    })?;
+                headers.insert(name, value);
             }
         }
 
+        let has_body = body.is_some();
+        if has_body {
+            headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        }
+
+        builder = builder.headers(headers);
         if let Some(body) = body {
-            builder = builder
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(body);
+            builder = builder.body(body);
         }
 
         let response = builder.send().await?;

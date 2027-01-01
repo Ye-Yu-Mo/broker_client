@@ -11,7 +11,7 @@ use crate::auth::AuthMethod;
 ///
 /// Values are intentionally kept in one place so `TwClient` and `AClient`
 /// can share the same HTTP, timeout, retry and header plumbing.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ClientConfig {
     /// Server base URL, e.g. `http://127.0.0.1:8000`.
     pub base_url: String,
@@ -153,6 +153,28 @@ impl ClientConfig {
 impl Default for ClientConfig {
     fn default() -> Self {
         Self::tw_default()
+    }
+}
+
+impl std::fmt::Debug for ClientConfig {
+    /// Hand-written so secret material is never printed: `token` renders as
+    /// `Some("***")` (or `None`) instead of its plaintext value.
+    ///
+    /// `default_headers` values are printed verbatim; callers must not put
+    /// credentials in `default_headers` — authenticate via [`Self::token`].
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientConfig")
+            .field("base_url", &self.base_url)
+            .field("token", &self.token.as_ref().map(|_| "***"))
+            .field("auth_method", &self.auth_method)
+            .field("timeout", &self.timeout)
+            .field("retry", &self.retry)
+            .field("ws_max_reconnect_attempts", &self.ws_max_reconnect_attempts)
+            .field("ws_base_backoff_ms", &self.ws_base_backoff_ms)
+            .field("ws_base_url", &self.ws_base_url)
+            .field("user_agent", &self.user_agent)
+            .field("default_headers", &self.default_headers)
+            .finish()
     }
 }
 
