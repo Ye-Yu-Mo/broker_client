@@ -1,6 +1,6 @@
 # HTTP / WebSocket API
 
-> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；本轮 M21 核对）
+> last_verified: 2027-01-01（代码基线 `9f31c1a`（M21 merge；其后仅 docs-only 提交，HEAD 以 `git log -1` 为准）；校验：`git log -1` + `PLAN.md` 状态；本轮 M15 解阻立项：新增 M15 scoped cancel/replace 接口文档（a_server M20 已收口 `48ff7ff`））
 > 文档索引见 [`docs/index.md`](index.md)。
 
 所有需要鉴权的接口通过请求头传递：
@@ -498,14 +498,72 @@ URL 归一化的 `.` 和 `..`。M17 的 `Working`、`PartiallyFilled` 和 `Cance
 `seq`、`price`、`quantity` 和毫秒时间 `filled_at_ms`，服务端可省略空 `fills`。
 下单返回的 `Order` 可通过 `state()`、`is_final()` 和 `fills()` 读取这些状态和成交信息。
 
-安全撤单仍需服务端契约。服务端必须在同一订单锁内核对目标 COID 的期望账户、
-`mock=true` 和 `mock_execution=resting`，然后才可撤单。M17 共用的
-`POST /v1/orders/{id}/cancel` 缺少该原子校验。mock-only 客户端对泛用撤单和改单实行零 HTTP 拒绝，
-可通过 typed GET 观察 `Cancelled` 终态。
+安全撤单/改单：a_server M20 已在同一订单锁内提供原子 scope 校验的
+`POST /v1/orders/{id}/cancel` / `replace`，broker_client 以 M15 的
+`cancel_resting_mock_order` / `replace_resting_mock_order` 接入（见下节「M15 驻留 mock scoped 撤单/改单」）。
+mock-only 客户端对泛用 `cancel_order` / `replace_order` 仍零 HTTP 拒绝；M13 三入口不变。
 
 在批准交付的本地 checkout 上，可用 `cargo test --offline --locked --features client-a --test a_mock_resting`
 复现 wiremock 回归。该 checkout 的 crate 版本为 0.5.0。若需验证消费方，可在隔离 fixture 中以该
 checkout 为 path dependency 并使用独立 lock。ft_slicing 的 crates.io 0.4.2 约束不匹配 0.5.0。
+
+### M15 驻留 mock scoped 撤单/改单（broker-a M20）
+
+a_server M20（`docs/mock-resting-scope-contract.md`）为 `POST /v1/orders/{client_order_id}/cancel` 与
+`/replace` 增加 additive `scope` 对象：同一 `order_gate` 临界区内先校验目标（`mock=true`、`dry_run=false`、
+`mock_execution="resting"` 及 `account`/`symbol`/`parent_id` 精确匹配）再撤/改，失败零变更；不带 `scope` 的
+旧请求行为逐字不变。客户端封装如下（全部 additive，不改 `CancelRequest`/`ReplaceRequest` 序列化与 M13 三入口）：
+
+| 类型/方法 | 说明 |
+|---|---|
+| `RestingMockScope { account, symbol: Option<String>, parent_id: Option<String> }` | 序列化为 `{"account":...,"symbol":...,"parent_id":...}`（`None` 省略；字段序 account→symbol→parent_id）。`from_account(account)` / `.with_symbol(s)` / `.with_parent_id(p)`；`validate()`：`account` 须为合法具名 mock 账户（trim 后 `[A-Za-z0-9_-]{1,32}`、非 `default`、原值无首尾空白）；`symbol`/`parent_id` 出现时非空白且无首尾空白。 |
+| `ScopedCancelRequest { reason, scope }` | wire body `{"reason"?: "...", "scope": {...}}`（`reason=None` 省略）。 |
+| `ScopedReplaceRequest { new_price, new_quantity, scope }` | wire body `{"new_price"?: ..., "new_quantity"?: ..., "scope": {...}}`（`None` 省略）；`validate()` 与 `ReplaceRequest::validate` 同规则。 |
+| `AClient::cancel_resting_mock_order(account, client_order_id, scope, reason) -> Result<Order>` | `POST /v1/orders/{encoded_id}/cancel`。 |
+| `AClient::replace_resting_mock_order(account, client_order_id, request, scope) -> Result<Order>` | `POST /v1/orders/{encoded_id}/replace`，由 `ReplaceRequest` 取 `new_price`/`new_quantity`（`action`/`order_no`/`dry_run` 不发送；`dry_run=true` 本地拒绝）。 |
+
+**门禁（固定顺序，全部 `Error::InvalidRequest`、零 HTTP）**：`with_mock_only(true)`（否则消息含 `mock-only`）→
+具名 `account`（同 M13，trim 规范化、拒绝空白与 `default`）→ `client_order_id` trim 非空且非 `.`/`..` →
+`scope.validate()` → `scope.account == 规范化后的 account` →（replace）`request.validate()` 与 `dry_run == false`。
+服务端 400/404/409 不会触发降级：不重试、不换键、不先 GET、不退回无 scope 请求。
+
+**单跳写**：独立单跳客户端（不跟随重定向、不自动重试），每个调用恰好 1 次 POST；路径编码同 M13（`-`/`.`/`_`/`~`
+字面保留，其余百分号编码）。新入口是 mock-only 路径，不要求 `with_live_writes`（该门禁默认仍关）。
+
+**响应（`Order`）fail-closed 校验**（任一不满足 → `Error::Decode`，绝不返回未校验回执）：
+
+| 校验项 | 规则 |
+|---|---|
+| `client_order_id` | 必须与请求精确一致 |
+| `status` | 必须是 `Working`/`PartiallyFilled`/`Confirmed`/`Cancelled` 之一；cancel 只接受 `Cancelled`/`Confirmed`（终态） |
+| `status_semantic`（`Order.extra`） | 必须存在并与 `status` 一一对应：`Working↔working`、`PartiallyFilled↔partially_filled`、`Confirmed↔filled`、`Cancelled↔cancelled` |
+| `is_final` | 必须存在且等于语义终态（`Confirmed`/`Cancelled` true；`Working`/`PartiallyFilled` false） |
+| `fills`（`Order.extra`，`Order::fills()`） | 缺席 → 空；出现须为数组，每项 `{seq,price,quantity,filled_at_ms}`，`seq` 从 1 连续递增，`price`/`quantity` 有限 `> 0` |
+| replace `price`/`quantity`/`replace_status` | `price`/`quantity` 存在且有限 `> 0`；`replace_status == Some("confirmed")`；请求给出 `new_price` 时响应 `price` 必须相等，给出 `new_quantity` 时响应 `quantity` 必须相等（含同 payload 终态幂等回放 200） |
+
+> **M20 成功响应形状（事实基准：a_server `src/engine/order.rs` `CancelOrderResponse`/`ReplaceOrderResponse`）**：
+> cancel 200 返回 `{client_order_id, status, message, reason, contract_id, is_final, status_semantic, fills?}`；
+> replace 200 返回 `{client_order_id, status, price, quantity, previous_price, previous_quantity, message,
+> replace_status, contract_id, is_final, status_semantic, fills?}`。两者**不携带** `mock`、`dry_run`、
+> `mock_execution`、`symbol`、`account`、`parent_id`、`filled_quantity`（这些只在 M17 的 Order-record 视图
+> GET/match/submit 响应里），因此客户端不校验这些字段；`mock=true`/`dry_run=false`/`resting` 与
+> account/symbol/parent_id 的原子校验由服务端在同一 `order_gate` 临界区保证，是唯一安全边界。
+> **事实校正（broker-main 2027-01-01 确认）**：不要求 a_server 增加响应字段；客户端不可自证 `mock`/`resting`，
+> 以服务端同锁校验为准；契约 `mock-resting-scope-contract.md` §8 第 3 列按此代码事实对齐。
+> 响应 `Order` 的 `filled_quantity` 为 `None`，已成交量可从 `fills()` 逐笔读取。未知响应字段保留在 `Order.extra`。
+
+**错误映射（`Error::Api{code,message,detail,status}` 原样保留；不吞 code/不重试）**：
+
+| HTTP | code | `Error::class()` | 触发 / 调用方处置 |
+|---|---|---|---|
+| 400 | `cancel_scope_invalid` / `replace_scope_invalid` | `Validation` | scope 畸形（调用方 bug；不重试） |
+| 404 | `not_found` | `NotFound` | scoped 路径订单不存在（legacy 无 scope 404 仍 `code="error"`） |
+| 409 | `cancel_scope_mismatch` / `replace_scope_mismatch` | `IdempotencyConflict` | 目标非 resting mock 或 account/symbol/parent_id 不匹配（不重试、不降级无 scope） |
+| 400 | `error` / `risk_rejected` / `daily_cap_exceeded` / `insufficient_cash` / `insufficient_position` | 依 M12 `Error::class()` | replace 既有校验 / 风控 / parent 上限 / 占用不足 |
+| 5xx / 302·307 | — | `ServerError` / `Unknown` | `Error::Http`（或 API 错误）原样返回，仅 1 次请求、不跟随重定向 |
+
+`tests/a_mock_resting_scope.rs` 为离线 wiremock 回归（`#![cfg(feature = "client-a")]` 自动发现）：
+`cargo test --offline --locked --features client-a --test a_mock_resting_scope`。该 checkout 的 crate 版本为 0.5.0。
 
 ## M12 live 写门禁、部分成交 helper 与错误分级（D206）
 
