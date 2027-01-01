@@ -566,6 +566,99 @@ impl AClient {
             .collect()
     }
 
+    /// Cancels an M17 resting mock order with an explicit server-validated
+    /// scope (M15, a_server M20).
+    ///
+    /// Gate order (all [`crate::Error::InvalidRequest`], zero HTTP):
+    /// 1. `with_mock_only(true)` (`mock-only` message);
+    /// 2. named `account` (trim-normalized, rejects blank / `default`);
+    /// 3. `client_order_id` non-blank and not `.` / `..`;
+    /// 4. `scope.validate()`;
+    /// 5. `scope.account` must equal the normalized account.
+    ///
+    /// Sends exactly one single-hop `POST /v1/orders/{id}/cancel` with a
+    /// [`ScopedCancelRequest`] body and validates the returned [`Order`]
+    /// fail-closed (cancel accepts only terminal receipts). Server errors are
+    /// returned unchanged; there is no retry, redirect follow, or scope-less
+    /// fallback.
+    pub async fn cancel_resting_mock_order(
+        &self,
+        account: &str,
+        client_order_id: &str,
+        scope: &RestingMockScope,
+        reason: Option<&str>,
+    ) -> Result<Order> {
+        let account = self.resting_account(account)?;
+        validate_resting_order_id(client_order_id)?;
+        scope.validate()?;
+        if scope.account != account {
+            return Err(Error::InvalidRequest(
+                "resting mock scope account does not match the explicit account".to_owned(),
+            ));
+        }
+        let path = format!("/v1/orders/{}/cancel", encode_path_segment(client_order_id));
+        let body = ScopedCancelRequest {
+            reason: reason.map(str::to_owned),
+            scope: scope.clone(),
+        };
+        let receipt: Order = self.resting_http()?.post_json(&path, &body).await?;
+        receipt.validate_resting_cancel_receipt(client_order_id)?;
+        Ok(receipt)
+    }
+
+    /// Replaces an M17 resting mock order with an explicit server-validated
+    /// scope (M15, a_server M20).
+    ///
+    /// Gate order (all [`crate::Error::InvalidRequest`], zero HTTP):
+    /// 1. `with_mock_only(true)` (`mock-only` message);
+    /// 2. named `account` (trim-normalized, rejects blank / `default`);
+    /// 3. `client_order_id` non-blank and not `.` / `..`;
+    /// 4. `scope.validate()`;
+    /// 5. `scope.account` must equal the normalized account;
+    /// 6. `request.validate()`; `request.dry_run == true` is rejected (the
+    ///    resting path does not support dry-run replaces).
+    ///
+    /// Sends exactly one single-hop `POST /v1/orders/{id}/replace` with a
+    /// [`ScopedReplaceRequest`] body (`action` / `order_no` / `dry_run` are
+    /// never sent) and validates the returned [`Order`] fail-closed (including
+    /// that the receipt echoes the requested price / quantity). Server errors
+    /// are returned unchanged; there is no retry, redirect follow, or
+    /// scope-less fallback.
+    pub async fn replace_resting_mock_order(
+        &self,
+        account: &str,
+        client_order_id: &str,
+        request: &ReplaceRequest,
+        scope: &RestingMockScope,
+    ) -> Result<Order> {
+        let account = self.resting_account(account)?;
+        validate_resting_order_id(client_order_id)?;
+        scope.validate()?;
+        if scope.account != account {
+            return Err(Error::InvalidRequest(
+                "resting mock scope account does not match the explicit account".to_owned(),
+            ));
+        }
+        request.validate()?;
+        if request.dry_run {
+            return Err(Error::InvalidRequest(
+                "replace_resting_mock_order does not allow dry_run=true".to_owned(),
+            ));
+        }
+        let path = format!(
+            "/v1/orders/{}/replace",
+            encode_path_segment(client_order_id)
+        );
+        let body = ScopedReplaceRequest {
+            new_price: request.new_price,
+            new_quantity: request.new_quantity,
+            scope: scope.clone(),
+        };
+        let receipt: Order = self.resting_http()?.post_json(&path, &body).await?;
+        receipt.validate_resting_replace_receipt(client_order_id, request)?;
+        Ok(receipt)
+    }
+
     fn validated_mock_request(
         account: Option<&str>,
         request: &OrderRequest,

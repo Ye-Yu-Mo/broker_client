@@ -1,6 +1,7 @@
 ---
+sha: 3981ab0829f840ad4760d3984f37c3d96543ad36
 tdd: true
-status: todo_ready
+status: accepted
 ---
 
 # TODO-M15: A 股驻留 mock scoped cancel/replace（a_server M20 已收口）
@@ -187,22 +188,22 @@ status: todo_ready
 
 ## 验收标准
 
-- [ ] `RestingMockScope` 序列化为精确 `{account, symbol?, parent_id?}`（None 省略、字段序 account→symbol→parent_id、
+- [x] `RestingMockScope` 序列化为精确 `{account, symbol?, parent_id?}`（None 省略、字段序 account→symbol→parent_id、
       无未知键/反斜杠）；`ScopedCancelRequest` `{reason?, scope}`；`ScopedReplaceRequest` `{new_price?,
       new_quantity?, scope}`；`validate()` 拒绝非法 account/空白或带首尾空白的 symbol/parent_id（`InvalidRequest` 零 HTTP）
-- [ ] `cancel_resting_mock_order`/`replace_resting_mock_order` 门禁顺序 mock_only → account → COID → scope → account
+- [x] `cancel_resting_mock_order`/`replace_resting_mock_order` 门禁顺序 mock_only → account → COID → scope → account
       一致 → replace 校验/dry_run；违规全部 `InvalidRequest` 零 HTTP
-- [ ] 成功路径只发 1 次单跳写（cancel/replace 路径与 body 字节精确、`-` 字面保留/特殊字符编码、不重定向/不重试/
+- [x] 成功路径只发 1 次单跳写（cancel/replace 路径与 body 字节精确、`-` 字面保留/特殊字符编码、不重定向/不重试/
       不先 GET/不降级）；响应类型为 `Order` 且 fail-closed 校验 COID/status/status_semantic/is_final/fills
       （cancel 仅终态；replace 校验 price/quantity/replace_status 与请求一致），畸形 → `Error::Decode`
-- [ ] 错误映射：400 `*_scope_invalid` → `Error::Api` 保留 code+status（class Validation）；409 `*_scope_mismatch`
+- [x] 错误映射：400 `*_scope_invalid` → `Error::Api` 保留 code+status（class Validation）；409 `*_scope_mismatch`
       → IdempotencyConflict；404 `not_found` → NotFound；5xx/302 不重试不跟随；legacy 无 scope 行为不变
-- [ ] M13 三入口与 M12/既有全部测试零回归（不改既有测试断言）；泛用 cancel/replace 在 mock_only 下仍零 HTTP 拒绝
-- [ ] `cargo test --locked --features client-a --test a_mock_resting_scope`、`cargo test --locked --all-features`、
+- [x] M13 三入口与 M12/既有全部测试零回归（不改既有测试断言）；泛用 cancel/replace 在 mock_only 下仍零 HTTP 拒绝
+- [x] `cargo test --locked --features client-a --test a_mock_resting_scope`、`cargo test --locked --all-features`、
       `cargo test --locked`、`cargo +1.89.0 clippy -p broker_client --locked --all-targets --all-features -- -D warnings`、
       `cargo fmt -p broker_client -- --check` 全部 exit 0（真实 rc；持 build.lock；touch lane 源且输出含
       `Compiling broker_client`）
-- [ ] 版本仍 0.5.0；未改 `Cargo.toml`/`Cargo.lock`/`CHANGELOG`/`src/error.rs`/`src/http.rs`/他仓/服务端；未
+- [x] 版本仍 0.5.0；未改 `Cargo.toml`/`Cargo.lock`/`CHANGELOG`/`src/error.rs`/`src/http.rs`/他仓/服务端；未
       push/tag/publish/部署；`scope_check` PASS；`docs/a-client-api.md` 已更新且与 M20 定稿事实一致
 
 ## 2. 证据命令（`evidence_run(M15)`）
@@ -234,3 +235,10 @@ git diff --stat HEAD
   → plan `milestone_accept` → `commit_request`（lane）→ broker-main 批准 → lane `commit`（不 push）→ main
   `lane_merge`（local 回归）→ closure docs（PLAN/TODO/index/evidence）→ 回执。
 - 回执：commit 链（lane commit → merge）、测试/证据真实 rc、遗留/备注（含 §0.1 M20 成功响应形状与草案差异）。
+
+## 验收记录
+
+- 2027-01-01T08:13:48.211Z **通过** by plan — head 3981ab08 (dirty)
+  - 依据: set -o pipefail; LOCK=/Users/jasxu/Documents/trade_system/.workflow/runtime/tmp/build.lock; QUEUE=/Users/jasxu/Documents/trade_system/.workflow/runtime/tmp/build.lock.queue; avail=$(df -g /System/Volumes/Data | awk 'NR==2 {print $4}'); echo "available_gib=$avail"; [ "$avail" -ge 15 ] || { echo DISK_LOW; exit 96; }; ticket="$QUEUE/$(date +%s)-$$"; touch "$ticket"; trap 'rm -f "$ticket"; if [ -f "$LOCK/owner.pid" ] && [ "$(cat "$LOCK/owner.pid" 2>/dev/null)" = "$$" ]; then rm -rf "$LOCK"; fi' EXIT; got=0; for i in $(seq 1 60); do first=$(ls "$QUEUE" 2>/dev/null | sort | head -1); if [ "$first" = "$(basename "$ticket")" ]; then if mkdir "$LOCK" 2>/dev/null; then got=1; echo "$$" | tee "$LOCK/owner.pid" >/dev/null; break; fi; pid=$(cat "$LOCK/owner.pid" 2>/dev/null || true); if [ -n "$pid" ] && ! ps -p "$pid" >/dev/null 2>&1; then rm -rf "$LOCK"; continue; fi; fi; sleep 5; done; [ "$got" = 1 ] || { echo LOCK_TIMEOUT; exit 97; }; echo "lock_owner=$$"; touch src/client/a/types.rs src/client/a/mod.rs tests/a_mock_resting_scope.rs; NO_PROXY=127.0.0.1,localhost,::1 no_proxy=127.0.0.1,localhost,::1 CARGO_TARGET_DIR=/Users/jasxu/Documents/trade_system/target cargo test --locked 2>&1 | grep -E 'Compiling broker_client|Finished |Running |test result:|FAILED|^error'; rc=${PIPESTATUS[0]}; echo "cargo_rc=$rc"; exit $rc (exit 0)
+  - 说明: plan 验收 M15（Linus 完整版）：品味 🟢 好品味（RestingMockScope/Scoped*Request 单一数据结构承载线形 wire 形状与校验；两入口 gate 线性顺序无嵌套；回执校验抽共用 common 按 M20 实测响应字段 fail-closed（COID/status↔status_semantic↔is_final/fills/终态/replace price×quantity×replace_status）；M20 响应形状事实校正经 broker-main 确认写入 TODO/docs）；致命问题 无；改进方向（非阻塞）：ScopedReplaceRequest::validate 与 ReplaceRequest::validate 规则/文案重复，可共用 helper。verify E14–E21 全 exit 0（定向 14/14、--all-features 218+、默认 185+、+1.89.0 clippy -D warnings、fmt --check、git diff --check）；冻结测试仅 Q-broker_client-M15-001 裁定 A 一行 borrow 修正（hash 49b673a2…，handoff_note 已接受）；改动仅 src/client/a/mod.rs(+93)、src/client/a/types.rs(+252)、tests/a_mock_resting_scope.rs、TODO 机器行、evidence/handoff；未改既有语义/版本 0.5.0/Cargo/CHANGELOG/error.rs/http.rs/docs；不 push。
+

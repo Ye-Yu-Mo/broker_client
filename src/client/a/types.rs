@@ -626,6 +626,113 @@ impl Order {
         }
     }
 
+    /// Validates the shared M15 scoped cancel/replace receipt fields.
+    ///
+    /// M20 success responses do not carry `mock` / `dry_run` /
+    /// `mock_execution` / `symbol` / `account` / `parent_id`; only the fields
+    /// actually returned are checked. Returns the expected terminal flag.
+    fn validate_resting_scoped_receipt_common(
+        &self,
+        requested_client_order_id: &str,
+    ) -> crate::Result<bool> {
+        if self.client_order_id.as_deref() != Some(requested_client_order_id) {
+            return Err(resting_receipt_error("client_order_id mismatch"));
+        }
+        let (expected_semantic, is_final) = match self.status.as_deref() {
+            Some("Working") => ("working", false),
+            Some("PartiallyFilled") => ("partially_filled", false),
+            Some("Confirmed") => ("filled", true),
+            Some("Cancelled") => ("cancelled", true),
+            _ => return Err(resting_receipt_error("unknown resting order status")),
+        };
+        if self.extra.get("status_semantic").and_then(Value::as_str) != Some(expected_semantic) {
+            return Err(resting_receipt_error(
+                "missing or inconsistent status_semantic",
+            ));
+        }
+        if self.is_final != Some(is_final) {
+            return Err(resting_receipt_error("missing or inconsistent is_final"));
+        }
+        match self.extra.get("fills") {
+            None => {}
+            Some(raw) => {
+                let items = raw
+                    .as_array()
+                    .ok_or_else(|| resting_receipt_error("fills must be an array"))?;
+                for (index, item) in items.iter().enumerate() {
+                    let fill: RestingMockFill = serde_json::from_value(item.clone())
+                        .map_err(|_| resting_receipt_error("malformed fills"))?;
+                    if fill.seq != index as u64 + 1 {
+                        return Err(resting_receipt_error("fill seq must be contiguous from 1"));
+                    }
+                    if !fill.price.is_finite() || fill.price <= 0.0 {
+                        return Err(resting_receipt_error(
+                            "fill price must be finite and positive",
+                        ));
+                    }
+                    if !fill.quantity.is_finite() || fill.quantity <= 0.0 {
+                        return Err(resting_receipt_error(
+                            "fill quantity must be finite and positive",
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(is_final)
+    }
+
+    /// Validates an M20 scoped resting mock cancel receipt (fail-closed).
+    ///
+    /// The cancel path only accepts terminal statuses (`Cancelled` /
+    /// `Confirmed`); any violation maps to [`crate::Error::Decode`].
+    pub(crate) fn validate_resting_cancel_receipt(
+        &self,
+        requested_client_order_id: &str,
+    ) -> crate::Result<()> {
+        let is_final = self.validate_resting_scoped_receipt_common(requested_client_order_id)?;
+        if !is_final {
+            return Err(resting_receipt_error(
+                "cancel receipt must be in a terminal state",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validates an M20 scoped resting mock replace receipt (fail-closed).
+    ///
+    /// In addition to the shared fields, the receipt must carry a positive
+    /// `price` / `quantity` echoing the requested values and
+    /// `replace_status == "confirmed"`.
+    pub(crate) fn validate_resting_replace_receipt(
+        &self,
+        requested_client_order_id: &str,
+        request: &ReplaceRequest,
+    ) -> crate::Result<()> {
+        self.validate_resting_scoped_receipt_common(requested_client_order_id)?;
+        let price = self
+            .price
+            .filter(|price| price.is_finite() && *price > 0.0)
+            .ok_or_else(|| resting_receipt_error("invalid price"))?;
+        let quantity = self
+            .quantity
+            .filter(|quantity| quantity.is_finite() && *quantity > 0.0)
+            .ok_or_else(|| resting_receipt_error("invalid quantity"))?;
+        if self.replace_status.as_deref() != Some("confirmed") {
+            return Err(resting_receipt_error("replace_status must be confirmed"));
+        }
+        if let Some(new_price) = request.new_price {
+            if price != new_price {
+                return Err(resting_receipt_error("price does not match request"));
+            }
+        }
+        if let Some(new_quantity) = request.new_quantity {
+            if quantity != new_quantity as f64 {
+                return Err(resting_receipt_error("quantity does not match request"));
+            }
+        }
+        Ok(())
+    }
+
     /// Returns typed M17 fill entries from the legacy order's extra fields.
     ///
     /// Missing or malformed fill histories return an empty vector. The
@@ -1760,6 +1867,151 @@ impl ReplaceRequest {
     /// before any HTTP request is made.
     pub fn validate(&self) -> crate::Result<()> {
         if !self.is_valid() {
+            return Err(crate::Error::InvalidRequest(
+                "replace request must set new_price and/or new_quantity".to_owned(),
+            ));
+        }
+        if let Some(new_price) = self.new_price {
+            if !new_price.is_finite() || new_price <= 0.0 {
+                return Err(crate::Error::InvalidRequest(
+                    "new_price must be a finite positive number".to_owned(),
+                ));
+            }
+        }
+        if let Some(new_quantity) = self.new_quantity {
+            if new_quantity <= 0 {
+                return Err(crate::Error::InvalidRequest(
+                    "new_quantity must be positive".to_owned(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Typed scope for scoped cancel/replace of an M17 resting mock order.
+///
+/// Serialized in fixed field order `account -> symbol -> parent_id` with
+/// absent optional fields omitted. The server compares the submitted values
+/// verbatim against the stored order inside the same order lock.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RestingMockScope {
+    /// Named simulated account the resting order belongs to.
+    pub account: String,
+    /// Optional stock symbol the order must match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    /// Optional parent key the order must match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+}
+
+impl RestingMockScope {
+    /// Creates an account-only scope.
+    pub fn from_account(account: impl Into<String>) -> Self {
+        Self {
+            account: account.into(),
+            symbol: None,
+            parent_id: None,
+        }
+    }
+
+    /// Adds the expected `symbol` to the scope.
+    pub fn with_symbol(mut self, symbol: impl Into<String>) -> Self {
+        self.symbol = Some(symbol.into());
+        self
+    }
+
+    /// Adds the expected `parent_id` to the scope.
+    pub fn with_parent_id(mut self, parent_id: impl Into<String>) -> Self {
+        self.parent_id = Some(parent_id.into());
+        self
+    }
+
+    /// Validates the scope before it is sent (zero HTTP).
+    ///
+    /// `account` must already be a normalized named mock account:
+    /// `[A-Za-z0-9_-]{1,32}`, not the reserved `default`, and identical to its
+    /// trimmed form (the server compares the raw value). Optional `symbol` and
+    /// `parent_id` must be non-blank and free of leading/trailing whitespace.
+    pub fn validate(&self) -> crate::Result<()> {
+        let account = &self.account;
+        let valid_account = !account.is_empty()
+            && account.trim() == account
+            && account.len() <= 32
+            && account
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            && account != "default";
+        if !valid_account {
+            return Err(crate::Error::InvalidRequest(format!(
+                "invalid resting mock scope account: {account:?}"
+            )));
+        }
+        for (label, value) in [
+            ("symbol", self.symbol.as_deref()),
+            ("parent_id", self.parent_id.as_deref()),
+        ] {
+            if let Some(value) = value {
+                if value.trim().is_empty() || value.trim() != value {
+                    return Err(crate::Error::InvalidRequest(format!(
+                        "invalid resting mock scope {label}: {value:?}"
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Request body for scoped `POST /v1/orders/{client_order_id}/cancel`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScopedCancelRequest {
+    /// Optional cancellation reason; omitted when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Scope the server validates atomically with the cancel.
+    pub scope: RestingMockScope,
+}
+
+impl ScopedCancelRequest {
+    /// Creates a scoped cancel request without a reason.
+    pub fn new(scope: RestingMockScope) -> Self {
+        Self {
+            reason: None,
+            scope,
+        }
+    }
+
+    /// Sets the optional cancellation reason.
+    pub fn with_reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+}
+
+/// Request body for scoped `POST /v1/orders/{client_order_id}/replace`.
+///
+/// Only `new_price`, `new_quantity` and `scope` are serialized; never
+/// `action` / `order_no` / `dry_run`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ScopedReplaceRequest {
+    /// New price; at least one of this and `new_quantity` must be set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_price: Option<f64>,
+    /// New quantity; at least one of this and `new_price` must be set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_quantity: Option<i64>,
+    /// Scope the server validates atomically with the replace.
+    pub scope: RestingMockScope,
+}
+
+impl ScopedReplaceRequest {
+    /// Validates the scoped replace payload (zero HTTP).
+    ///
+    /// Same rules and messages as [`ReplaceRequest::validate`].
+    pub fn validate(&self) -> crate::Result<()> {
+        if self.new_price.is_none() && self.new_quantity.is_none() {
             return Err(crate::Error::InvalidRequest(
                 "replace request must set new_price and/or new_quantity".to_owned(),
             ));
